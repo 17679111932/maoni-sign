@@ -35,9 +35,9 @@ final class DefaultSourcesLoader {
 
 	/// 从签名时注入的 sources.json 读取默认源地址；没有则返回空数组。
 	static func defaultSourceURLs() -> [URL] {
+		guard let assetsURL = Bundle.main.url(forResource: "signing-assets", withExtension: nil) else { return [] }
+		let manifestURL = assetsURL.appendingPathComponent("sources.json")
 		guard
-			let assetsURL = Bundle.main.url(forResource: "signing-assets", withExtension: nil),
-			let manifestURL = assetsURL.appendingPathComponent("sources.json"),
 			let data = try? Data(contentsOf: manifestURL),
 			let manifest = try? JSONDecoder().decode(Manifest.self, from: data)
 		else { return [] }
@@ -51,11 +51,12 @@ final class DefaultSourcesLoader {
 			Logger.misc.debug("[DefaultSources] already imported, skip")
 			return
 		}
-		guard
-			let assetsURL = Bundle.main.url(forResource: "signing-assets", withExtension: nil),
-			let manifestURL = assetsURL.appendingPathComponent("sources.json"),
-			FileManager.default.fileExists(atPath: manifestURL.path)
-		else {
+		guard let assetsURL = Bundle.main.url(forResource: "signing-assets", withExtension: nil) else {
+			Logger.misc.debug("[DefaultSources] no signing-assets, skip")
+			return
+		}
+		let manifestURL = assetsURL.appendingPathComponent("sources.json")
+		guard FileManager.default.fileExists(atPath: manifestURL.path) else {
 			Logger.misc.debug("[DefaultSources] no injected sources.json, skip")
 			return
 		}
@@ -75,9 +76,12 @@ final class DefaultSourcesLoader {
 	// MARK: - Manual refresh (from manifest_url), used by URL scheme
 
 	func refreshFromManifest(completion: @escaping (Result<Int, Error>) -> Void) {
+		guard let assetsURL = Bundle.main.url(forResource: "signing-assets", withExtension: nil) else {
+			completion(.failure(LoaderError.noManifest))
+			return
+		}
+		let manifestURL = assetsURL.appendingPathComponent("sources.json")
 		guard
-			let assetsURL = Bundle.main.url(forResource: "signing-assets", withExtension: nil),
-			let manifestURL = assetsURL.appendingPathComponent("sources.json"),
 			let localData = try? Data(contentsOf: manifestURL),
 			let local = try? JSONDecoder().decode(Manifest.self, from: localData),
 			let remoteString = local.manifest_url,
