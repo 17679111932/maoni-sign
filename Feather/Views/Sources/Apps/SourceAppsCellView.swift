@@ -63,22 +63,31 @@ struct SourceAppsCellView: View {
 				DownloadButtonView(sourceURL: sourceURL, source: source, app: app, cardStyle: true)
 			}
 
-			// Multi-line description (source notes etc.)
-			if _storeCellAppearance == 0, let desc = app.localizedDescription, !desc.isEmpty {
-				Text(desc)
-					.font(.caption)
-					.foregroundStyle(.secondary)
-					.lineLimit(3)
-					.frame(maxWidth: .infinity, alignment: .leading)
+			// versionDescription (what's new / notes). 猫腻源 only ships this field.
+			if _storeCellAppearance == 0 {
+				if let desc = Self.versionDescription(app: app), !desc.isEmpty {
+					Text(desc)
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.lineLimit(6)
+						.fixedSize(horizontal: false, vertical: true)
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
 			}
 		}
-		.padding(12)
+		.padding(14)
+		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(
-			RoundedRectangle(cornerRadius: 14, style: .continuous)
-				.fill(Color(uiColor: .secondarySystemBackground))
+			RoundedRectangle(cornerRadius: 16, style: .continuous)
+				.fill(Color(uiColor: .systemBackground))
 		)
+		.overlay(
+			RoundedRectangle(cornerRadius: 16, style: .continuous)
+				.strokeBorder(Color.gray.opacity(0.18), lineWidth: 0.5)
+		)
+		.shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 1)
 		.padding(.horizontal, 12)
-		.padding(.vertical, 5)
+		.padding(.vertical, 6)
 	}
 
 	static func appMeta(app: ASRepository.App, source: ASRepository) -> String {
@@ -86,6 +95,20 @@ struct SourceAppsCellView: View {
 		let sourceName = (source.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 		let components = [version, sourceName].filter { !$0.isEmpty }
 		return components.isEmpty ? (app.currentName) : components.joined(separator: " • ")
+	}
+
+	static func versionDescription(app: ASRepository.App) -> String? {
+		let candidates = [
+			app.versionDescription,
+			app.currentAppVersion?.localizedDescription,
+			app.localizedDescription
+		]
+		for candidate in candidates {
+			if let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+				return text
+			}
+		}
+		return nil
 	}
 
 	static func appDescription(app: ASRepository.App) -> String {

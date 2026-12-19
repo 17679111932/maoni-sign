@@ -24,6 +24,8 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 	public var description: String?
 	public var website: URL?
 	public var iconURL: URL?
+	/// Some sources (e.g. 猫腻源 zyxq.cc) expose their logo as `sourceicon`.
+	public var sourceIconURL: URL?
 	public var headerURL: URL?
 	public var tintColor: Color?
 
@@ -54,6 +56,14 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		self.description = try? container.decode(String.self, forKey: .description)
 		self.website = try? container.decode(URL.self, forKey: .website)
 		self.iconURL = try? container.decode(URL.self, forKey: .iconURL)
+		// 猫腻源用 sourceicon 字段提供图标，做字符串容错解析
+		if let sourceIconString = try? container.decode(String.self, forKey: .sourceIconURL),
+		   !sourceIconString.isEmpty,
+		   let url = URL(string: sourceIconString) {
+			self.sourceIconURL = url
+		} else {
+			self.sourceIconURL = try? container.decode(URL.self, forKey: .sourceIconURL)
+		}
 		self.headerURL = try? container.decode(URL.self, forKey: .headerURL)
 		self.tintColor = try? container.decode(Color.self, forKey: .tintColor)
 
@@ -98,6 +108,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 	public enum CodingKeys: String, CodingKey {
 		case id = "identifier"
 		case sourceMessage = "message"
+		case sourceIconURL = "sourceicon"
 		case name,
 		     subtitle,
 		     description,
@@ -115,7 +126,7 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 	}
 	
 	public var currentIconURL: URL? {
-		iconURL ?? apps.first?.iconURL
+		sourceIconURL ?? iconURL ?? apps.first?.iconURL
 	}
 
 	//	func encode(to encoder: any Encoder) throws {

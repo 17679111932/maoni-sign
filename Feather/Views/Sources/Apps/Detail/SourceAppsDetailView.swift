@@ -78,7 +78,7 @@ struct SourceAppsDetailView: View {
 				
 				if
 					let currentVer = app.currentVersion,
-					let whatsNewDesc = app.currentAppVersion?.localizedDescription
+					let whatsNewDesc = _versionDescription(for: app)
 				{
 					NBSection(.localized("What's New")) {
 						AppVersionInfo(
@@ -217,6 +217,20 @@ struct SourceAppsDetailView: View {
 		}
 	}
 	
+	private func _versionDescription(for app: ASRepository.App) -> String? {
+		let candidates = [
+			app.versionDescription,
+			app.currentAppVersion?.localizedDescription,
+			app.localizedDescription
+		]
+		for candidate in candidates {
+			if let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+				return text
+			}
+		}
+		return nil
+	}
+
 	var standardIcon: some View {
 		Image("App_Unknown").appIconStyle(size: 111, isCircle: false)
 	}

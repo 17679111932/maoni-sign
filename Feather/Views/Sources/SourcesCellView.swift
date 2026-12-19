@@ -14,15 +14,21 @@ struct SourcesCellView: View {
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	
 	var source: AltSource
+	/// Fetched repository icon (honours `sourceicon`); falls back to the stored icon.
+	var fetchedIconURL: URL? = nil
 	
 	// MARK: Body
 	var body: some View {
 		let isRegular = horizontalSizeClass != .compact
+		let subtitle: String = {
+			let id = source.identifier
+			return id.isEmpty ? (source.sourceURL?.absoluteString ?? "") : id
+		}()
 		
 		FRIconCellView(
 			title: source.name ?? .localized("Unknown"),
-			subtitle: source.sourceURL?.absoluteString ?? "",
-			iconUrl: source.iconURL
+			subtitle: subtitle,
+			iconUrl: fetchedIconURL ?? source.iconURL
 		)
 		.padding(isRegular ? 12 : 0)
 		.background(

@@ -23,6 +23,8 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 		// Card-style rows: grouped background + no separators so cards stand out.
 		tableView.backgroundColor = UIColor.systemGroupedBackground
 		tableView.separatorStyle = .none
+		tableView.rowHeight = UITableView.automaticDimension
+		tableView.estimatedRowHeight = 120
 		tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AppCell")
 		tableView.register(UITableViewHeaderFooterView.self, forHeaderFooterViewReuseIdentifier: "SectionHeader")
 		
@@ -34,19 +36,34 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 		
 		if
 			let firstSource = sourceContexts.first,
-			sourceContexts.count == 1,
-			let news = firstSource.repository.news,
-			!news.isEmpty
+			sourceContexts.count == 1
 		{
-			let header = UIHostingController(rootView: SourceNewsView(news: news))
-			header.view.translatesAutoresizingMaskIntoConstraints = true
-			header.view.backgroundColor = .clear
-			let fixedHeight: CGFloat = 161
-			let width = tableView.bounds.width
-			header.view.frame = CGRect(origin: .zero, size: CGSize(width: width, height: fixedHeight))
+			let message = firstSource.repository.sourceMessage
+			let news = firstSource.repository.news
+			let hasMessage = !(message?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+			let hasNews = !(news?.isEmpty ?? true)
 
-			DispatchQueue.main.async {
-				tableView.tableHeaderView = header.view
+			if hasMessage || hasNews {
+				let header = UIHostingController(rootView: SourceListHeaderView(message: message, news: news))
+				header.view.backgroundColor = .clear
+
+				func installHeader(_ width: CGFloat) {
+					let safeWidth = width > 0 ? width : UIScreen.main.bounds.width
+					// 让 SwiftUI 按可用宽度计算所需高度（公告文字可能很长）
+					let fitting = header.view.sizeThatFits(
+						CGSize(width: safeWidth, height: UIView.layoutFittingCompressedSize.height)
+					)
+					let height = max(fitting.height, 1)
+					header.view.frame = CGRect(origin: .zero, size: CGSize(width: safeWidth, height: height))
+					tableView.tableHeaderView = header.view
+					tableView.tableHeaderView?.layoutIfNeeded()
+				}
+
+				if tableView.bounds.width > 0 {
+					installHeader(tableView.bounds.width)
+				} else {
+					DispatchQueue.main.async { installHeader(tableView.bounds.width) }
+				}
 			}
 		}
 		

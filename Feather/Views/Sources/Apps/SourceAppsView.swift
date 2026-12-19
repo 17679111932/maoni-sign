@@ -114,16 +114,7 @@ struct SourceAppsView: View {
 			}
 		}
 		.toolbar {
-			// Details (source announcement) — top bar trailing
-			NBToolbarButton(
-				systemImage: "info.circle",
-				style: .icon,
-				placement: .topBarTrailing
-			) {
-				_showDetails = true
-			}
-
-			// Category filter — top bar trailing
+			// 只保留分类筛选按钮；公告 message 已置于列表顶部卡片显示
 			NBToolbarMenu(
 				systemImage: "square.grid.2x2",
 				style: .icon,
@@ -131,17 +122,6 @@ struct SourceAppsView: View {
 			) {
 				_categoryActions()
 			}
-
-			NBToolbarMenu(
-				systemImage: "line.3.horizontal.decrease",
-				style: .icon,
-				placement: .topBarTrailing
-			) {
-				_sortActions()
-			}
-		}
-		.sheet(isPresented: $_showDetails) {
-			_sourceDetailsView()
 		}
 		.onChange(of: _selectedType) { _ in
 			_load()

@@ -21,6 +21,7 @@ struct InstallPreviewView: View {
 
 	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
 	@State private var progressTask: Task<Void, Never>?
+	@State private var autoDismissTask: Task<Void, Never>?
 	@State private var _isUploading = false
 
 	// 服务端 OTA 分阶段进度与状态
@@ -55,51 +56,68 @@ struct InstallPreviewView: View {
 
 	// MARK: Body
 	var body: some View {
-		let cornerRadius = {
+		let cornerRadius: CGFloat = {
 			if #available(iOS 26.0, *) {
 				28.0
 			} else {
-				10.5
+				14.0
 			}
 		}()
 
-		// 半透明遮罩 + 屏幕居中的卡片，避免像底部 sheet 那样被 tab 条遮挡
+		// 全屏半透明遮罩 + 屏幕居中的卡片，避免像底部 sheet 那样被 tab 条遮挡
 		ZStack {
 			Color.black.opacity(0.4)
 				.ignoresSafeArea()
 				.onTapGesture {
 					// 点遮罩可后台继续（关闭弹窗但签名任务继续跑）
-					if !isSharing, _phase != .finished { dismiss() }
+					if !isSharing { dismiss() }
 				}
 
-			ZStack {
-				// 图标脉冲 + 环形进度，签名完成时淡出
-				InstallProgressView(app: app, viewModel: viewModel)
-					.opacity(_phase == .finished ? 0.3 : 1)
-
-				// 完成对勾
-				if _phase == .finished {
-					Image(systemName: "checkmark.circle.fill")
-						.font(.system(size: 52))
-						.foregroundStyle(.green)
-						.shadow(radius: 6)
-						.transition(.scale.combined(with: .opacity))
+			VStack(spacing: 0) {
+				// 右上角关闭按钮：任何阶段都能手动关闭，完成后不再卡住页面
+				HStack {
+					Spacer()
+					Button {
+						dismiss()
+					} label: {
+						Image(systemName: "xmark.circle.fill")
+							.font(.title3)
+							.foregroundStyle(.secondary)
+					}
+					.opacity(isSharing ? 0 : 1)
+					.disabled(isSharing)
 				}
+				.padding(.horizontal, 14)
+				.padding(.top, 10)
 
-				// 底部：线性进度条 + 状态文字 + 百分比
+				// 中部：图标脉冲 + 环形进度，签名完成时淡出并显示对勾
+				ZStack {
+					InstallProgressView(app: app, viewModel: viewModel)
+						.opacity(_phase == .finished ? 0.25 : 1)
+
+					if _phase == .finished {
+						Image(systemName: "checkmark.circle.fill")
+							.font(.system(size: 52))
+							.foregroundStyle(.green)
+							.shadow(radius: 6)
+							.transition(.scale.combined(with: .opacity))
+					}
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+
+				// 底部：进度条 → 状态行 → 操作按钮，纵向排列避免重叠
 				VStack(alignment: .leading, spacing: 10) {
 					ProgressView(value: _signProgress)
 						.progressViewStyle(.linear)
 						.tint(_phase == .finished ? Color.green : Color.accentColor)
 					_status()
+					_button()
+						.frame(maxWidth: .infinity)
 				}
 				.padding()
-				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-
-				_button()
 			}
-			.frame(width: min(UIScreen.main.bounds.width - 48, 340), height: 260)
-			.background(Color(UIColor.secondarySystemBackground))
+			.frame(width: min(UIScreen.main.bounds.width - 48, 340), height: 300)
+			.background(Color(uiColor: .secondarySystemBackground))
 			.cornerRadius(cornerRadius)
 			.shadow(radius: 20)
 		}
@@ -133,9 +151,21 @@ struct InstallPreviewView: View {
 		}
 		#endif
 		
+		.onChange(of: _phase) { newPhase in
+			guard !isSharing, newPhase == .finished else { return }
+			// 完成后 2 秒自动关闭弹窗，避免卡住页面；用户也可随时点关闭/遮罩
+			autoDismissTask?.cancel()
+			autoDismissTask = Task { @MainActor in
+				try? await Task.sleep(nanoseconds: 2_000_000_000)
+				guard !Task.isCancelled else { return }
+				dismiss()
+			}
+		}
 		.onDisappear {
 			progressTask?.cancel()
 			progressTask = nil
+			autoDismissTask?.cancel()
+			autoDismissTask = nil
 			
 			#if !targetEnvironment(macCatalyst)
 			BackgroundAudioManager.shared.stop()
@@ -170,7 +200,6 @@ struct InstallPreviewView: View {
 				} label: {
 					NBButton("重新打开安装", systemImage: "arrow.up.right.square", style: .text)
 				}
-				.padding()
 				.compatTransition()
 			} else if isSharing, viewModel.isCompleted {
 				Button {
@@ -178,7 +207,6 @@ struct InstallPreviewView: View {
 				} label: {
 					NBButton("Open", systemImage: "", style: .text)
 				}
-				.padding()
 				.compatTransition()
 			} else if !isSharing, _phase != .finished {
 				// Let the user close the sheet while signing continues in background.
@@ -193,11 +221,10 @@ struct InstallPreviewView: View {
 						.background(Color(uiColor: .tertiarySystemFill))
 						.clipShape(Capsule())
 				}
-				.padding()
 				.compatTransition()
 			}
 		}
-		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+		.frame(maxWidth: .infinity, minHeight: 26)
 		.animation(.easeInOut(duration: 0.3), value: _phase)
 	}
 	
@@ -270,7 +297,7 @@ struct InstallPreviewView: View {
 					// 签名完成后短暂展示完成态，再唤起系统 OTA 安装弹窗
 					try? await Task.sleep(nanoseconds: 600_000_000)
 					await MainActor.run { OTAUploader.openInstallURL(result.installURL) }
-					// sheet 不再自动关闭：用户可看完完成态自行关闭，或点"后台继续"提前关
+					// onChange(_phase) 会在完成后 2 秒自动关闭弹窗，用户也可随时手动关闭
 				}
 			} catch {
 				await MainActor.run {
