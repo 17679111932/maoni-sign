@@ -21,8 +21,10 @@ struct SourcesCellView: View {
 	var body: some View {
 		let isRegular = horizontalSizeClass != .compact
 		let subtitle: String = {
-			let id = source.identifier
-			return id.isEmpty ? (source.sourceURL?.absoluteString ?? "") : id
+			if let id = source.identifier, !id.isEmpty {
+				return id
+			}
+			return source.sourceURL?.absoluteString ?? ""
 		}()
 		
 		FRIconCellView(
