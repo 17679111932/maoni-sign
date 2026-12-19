@@ -63,36 +63,47 @@ struct InstallPreviewView: View {
 			}
 		}()
 
+		// 半透明遮罩 + 屏幕居中的卡片，避免像底部 sheet 那样被 tab 条遮挡
 		ZStack {
-			// 图标脉冲 + 环形进度，签名完成时淡出
-			InstallProgressView(app: app, viewModel: viewModel)
-				.opacity(_phase == .finished ? 0.3 : 1)
+			Color.black.opacity(0.4)
+				.ignoresSafeArea()
+				.onTapGesture {
+					// 点遮罩可后台继续（关闭弹窗但签名任务继续跑）
+					if !isSharing, _phase != .finished { dismiss() }
+				}
 
-			// 完成对勾
-			if _phase == .finished {
-				Image(systemName: "checkmark.circle.fill")
-					.font(.system(size: 52))
-					.foregroundStyle(.green)
-					.shadow(radius: 6)
-					.transition(.scale.combined(with: .opacity))
+			ZStack {
+				// 图标脉冲 + 环形进度，签名完成时淡出
+				InstallProgressView(app: app, viewModel: viewModel)
+					.opacity(_phase == .finished ? 0.3 : 1)
+
+				// 完成对勾
+				if _phase == .finished {
+					Image(systemName: "checkmark.circle.fill")
+						.font(.system(size: 52))
+						.foregroundStyle(.green)
+						.shadow(radius: 6)
+						.transition(.scale.combined(with: .opacity))
+				}
+
+				// 底部：线性进度条 + 状态文字 + 百分比
+				VStack(alignment: .leading, spacing: 10) {
+					ProgressView(value: _signProgress)
+						.progressViewStyle(.linear)
+						.tint(_phase == .finished ? Color.green : Color.accentColor)
+					_status()
+				}
+				.padding()
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+
+				_button()
 			}
-
-			// 底部：线性进度条 + 状态文字 + 百分比
-			VStack(alignment: .leading, spacing: 10) {
-				ProgressView(value: _signProgress)
-					.progressViewStyle(.linear)
-					.tint(_phase == .finished ? Color.green : Color.accentColor)
-				_status()
-			}
-			.padding()
-			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-
-			_button()
+			.frame(width: min(UIScreen.main.bounds.width - 48, 340), height: 260)
+			.background(Color(UIColor.secondarySystemBackground))
+			.cornerRadius(cornerRadius)
+			.shadow(radius: 20)
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-		.background(Color(UIColor.secondarySystemBackground))
-		.cornerRadius(cornerRadius)
-		.padding()
 		.onReceive(viewModel.$status) { newStatus in
 			switch newStatus {
 			case .completed, .broken(_):

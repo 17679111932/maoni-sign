@@ -15,12 +15,16 @@ struct DownloadingCellView: View {
 	@State private var unpackageProgress: Double = 0
 	@State private var bytesDownloaded: Int64 = 0
 	@State private var totalBytes: Int64 = 0
-	@State private var speedText: String = "—"
-	@State private var lastBytes: Int64 = 0
-	@State private var lastSample: Date = Date()
+	@State private var speed: Double = 0
 
 	private var overall: Double {
 		download.onlyArchiving ? unpackageProgress : (0.3 * unpackageProgress) + (0.7 * progress)
+	}
+
+	private var speedText: String {
+		if overall >= 1 { return "完成" }
+		guard speed > 0 else { return "计算中…" }
+		return Self.formatSpeed(speed)
 	}
 
 	var body: some View {
@@ -61,21 +65,7 @@ struct DownloadingCellView: View {
 		.onReceive(download.$unpackageProgress) { unpackageProgress = $0 }
 		.onReceive(download.$bytesDownloaded) { bytesDownloaded = $0 }
 		.onReceive(download.$totalBytes) { totalBytes = $0 }
-		.onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-			let now = Date()
-			let deltaBytes = bytesDownloaded - lastBytes
-			let deltaSec = now.timeIntervalSince(lastSample)
-			if deltaSec > 0 {
-				let bps = Double(deltaBytes) / deltaSec
-				if bps > 0 {
-					speedText = Self.formatSpeed(bps)
-				} else if overall >= 1 {
-					speedText = "完成"
-				}
-			}
-			lastBytes = bytesDownloaded
-			lastSample = now
-		}
+		.onReceive(download.$speedBytesPerSecond) { speed = $0 }
 	}
 
 	private static func formatSpeed(_ bytesPerSecond: Double) -> String {

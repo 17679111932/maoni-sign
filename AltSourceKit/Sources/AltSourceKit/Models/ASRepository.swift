@@ -172,6 +172,9 @@ extension ASRepository {
 
 		public var category: String?
 
+		/// Source-specific classification (e.g. numeric category id in some sources).
+		public var type: String?
+
 		public var beta: Bool?
 
 		public var permissions: [Permission]?
@@ -250,6 +253,11 @@ extension ASRepository {
 
 			self.category = try? container.decode(String.self, forKey: .category)
 
+			// `type` may be a number or string depending on the source; tolerate both.
+			self.type =
+				(try? container.decode(String.self, forKey: .type))
+					?? (try? container.decode(Int.self, forKey: .type)).flatMap { String($0) }
+
 			self.beta = (try? container.decode(Bool.self, forKey: .beta)) ?? false
 
 			self.permissions = try? container.decode([Permission].self, forKey: .permissions)
@@ -320,6 +328,7 @@ extension ASRepository {
 			case developer = "developerName"
 			case versions, version, versionDate, date, versionDescription, downloadURL,
 			     localizedDescription, iconURL, tintColor, size, category, beta
+			case type
 			case permissions, appPermissions
 			case screenshots, screenshotURLs
 			case marketplaceID

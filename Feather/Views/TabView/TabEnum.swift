@@ -18,8 +18,8 @@ enum TabEnum: String, CaseIterable, Hashable {
 	var title: String {
 		switch self {
 		case .sources:     	return .localized("Sources")
-		case .library: 		return .localized("Library")
-		case .signed: 		return .localized("Signed")
+		case .library: 		return "应用"
+		case .signed: 		return "下载"
 		case .settings: 	return .localized("Settings")
 		case .certificates:	return .localized("Certificates")
 		}

@@ -86,6 +86,7 @@ struct LibraryCellView: View {
 						.lineLimit(1)
 				}
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 
 			if !isEditing {
 				_buttonActions(for: app)

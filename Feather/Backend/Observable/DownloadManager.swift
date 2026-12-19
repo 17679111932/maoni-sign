@@ -15,6 +15,9 @@ class Download: Identifiable, @unchecked Sendable {
 	@Published var bytesDownloaded: Int64 = 0
 	@Published var totalBytes: Int64 = 0
 	@Published var unpackageProgress: Double = 0.0
+	@Published var speedBytesPerSecond: Double = 0  // live download speed
+	var lastSampleBytes: Int64 = 0
+	var lastSampleTime: Date = Date()
 	
 	var overallProgress: Double {
 		onlyArchiving
@@ -229,6 +232,16 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			: 0
 			download.bytesDownloaded = totalBytesWritten
 			download.totalBytes = totalBytesExpectedToWrite
+
+			// Compute live speed from bytes written over elapsed time.
+			let now = Date()
+			let elapsed = now.timeIntervalSince(download.lastSampleTime)
+			if elapsed >= 0.5 {
+				let delta = totalBytesWritten - download.lastSampleBytes
+				download.speedBytesPerSecond = Double(delta) / elapsed
+				download.lastSampleBytes = totalBytesWritten
+				download.lastSampleTime = now
+			}
 			
 			#if !targetEnvironment(macCatalyst)
 			if #available(iOS 26.0, *) {

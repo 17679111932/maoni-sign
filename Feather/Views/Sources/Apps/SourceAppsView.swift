@@ -38,6 +38,9 @@ struct SourceAppsView: View {
 	@State var isLoading = true
 	@State var hasLoadedOnce = false
 	@State private var _searchText = ""
+	// Category filter (from app.type) + source details sheet
+	@State private var _selectedType: String? = nil
+	@State private var _showDetails = false
 
 	private var _navigationTitle: String {
 		if object.count == 1 {
@@ -71,6 +74,7 @@ struct SourceAppsView: View {
 			}
 		}
 		.navigationTitle(_navigationTitle)
+		.navigationBarTitleDisplayMode(.inline)
 		.searchable(text: $_searchText, placement: .platform())
 		.toolbarTitleMenu {
 			if
@@ -110,6 +114,24 @@ struct SourceAppsView: View {
 			}
 		}
 		.toolbar {
+			// Details (source announcement) — top bar trailing
+			NBToolbarButton(
+				systemImage: "info.circle",
+				style: .icon,
+				placement: .topBarTrailing
+			) {
+				_showDetails = true
+			}
+
+			// Category filter — top bar trailing
+			NBToolbarMenu(
+				systemImage: "square.grid.2x2",
+				style: .icon,
+				placement: .topBarTrailing
+			) {
+				_categoryActions()
+			}
+
 			NBToolbarMenu(
 				systemImage: "line.3.horizontal.decrease",
 				style: .icon,
@@ -117,6 +139,12 @@ struct SourceAppsView: View {
 			) {
 				_sortActions()
 			}
+		}
+		.sheet(isPresented: $_showDetails) {
+			_sourceDetailsView()
+		}
+		.onChange(of: _selectedType) { _ in
+			_load()
 		}
 		.onAppear {
 			if !hasLoadedOnce, viewModel.isFinished {
@@ -140,12 +168,34 @@ struct SourceAppsView: View {
 		}
 	}
 	
+	/// Distinct category values (app.type) present in the loaded sources.
+	private var _availableTypes: [String] {
+		var seen = Set<String>()
+		var result: [String] = []
+		for ctx in _sourceContexts ?? [] {
+			for app in ctx.repository.apps {
+				if let t = app.type, !t.isEmpty, !seen.contains(t) {
+					seen.insert(t)
+					result.append(t)
+				}
+			}
+		}
+		return result.sorted { ($0 as NSString).integerValue < ($1 as NSString).integerValue }
+	}
+
 	private func _load() {
 		isLoading = true
 		
 		Task {
 			let loadedSources = object.compactMap { source -> SourceRepositoryContext? in
 				guard let repository = viewModel.sources[source] else { return nil }
+				// Apply category filter when one is selected.
+				var repository = repository
+				if let type = _selectedType {
+					var apps = repository.apps
+					apps = apps.filter { $0.type == type }
+					repository.apps = apps
+				}
 				return SourceRepositoryContext(sourceURL: source.sourceURL, repository: repository)
 			}
 			_sourceContexts = loadedSources
@@ -178,6 +228,66 @@ struct SourceAppsView: View {
 
 // MARK: - Extension: View (Sort)
 extension SourceAppsView {
+	@ViewBuilder
+	private func _categoryActions() -> some View {
+		Section("分类") {
+			Button {
+				_selectedType = nil
+			} label: {
+				HStack {
+					Text("全部")
+					Spacer()
+					if _selectedType == nil {
+						Image(systemName: "checkmark")
+					}
+				}
+			}
+			ForEach(_availableTypes, id: \.self) { type in
+				Button {
+					_selectedType = type
+				} label: {
+					HStack {
+						Text("分类 \(type)")
+						Spacer()
+						if _selectedType == type {
+							Image(systemName: "checkmark")
+						}
+					}
+				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func _sourceDetailsView() -> some View {
+		NBNavigationView("软件源详情") {
+			ScrollView {
+				VStack(alignment: .leading, spacing: 16) {
+					if let name = _sourceContexts?.first?.repository.name {
+						Text(name)
+							.font(.title2.bold())
+					}
+					if let message = _sourceContexts?.first?.repository.sourceMessage, !message.isEmpty {
+						Text(message)
+							.font(.body)
+							.textSelection(.enabled)
+					} else {
+						Text("暂无详情")
+							.foregroundStyle(.secondary)
+					}
+					if let sourceURL = object.first?.sourceURL {
+						Text(sourceURL.absoluteString)
+							.font(.caption)
+							.foregroundStyle(.secondary)
+							.textSelection(.enabled)
+					}
+				}
+				.padding()
+				.frame(maxWidth: .infinity, alignment: .leading)
+			}
+		}
+	}
+
 	@ViewBuilder
 	private func _sortActions() -> some View {
 		Section(.localized("Filter by")) {
