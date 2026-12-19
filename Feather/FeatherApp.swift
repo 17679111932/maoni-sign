@@ -241,10 +241,33 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 		_createPipeline()
 		_createDocumentsDirectories()
 		ResetView.clearWorkCache()
+		_forceSemiLocalInstallMode()
 		_addDefaultCertificates()
 		DefaultSourcesLoader.shared.autoImportIfNeeded()
 		CertificatePlatformService.shared.autoSyncIfNeeded()
 		return true
+	}
+
+	/// backloop.dev shut down on 2026-09-04; its publicly shared localhost
+	/// certificate was revoked and will never be renewed. "Fully Local" installs
+	/// therefore hang on Ready. Force "Semi Local" + localhost, whose OTA manifest
+	/// is served by api.palera.in over HTTPS and does not depend on that certificate.
+	private func _forceSemiLocalInstallMode() {
+		let defaults = UserDefaults.standard
+		// serverMethod: 0 = Fully Local, 1 = Semi Local.
+		defaults.set(1, forKey: "Feather.serverMethod")
+		defaults.set(true, forKey: "Feather.ipFix")
+
+		// Semi Local serves the OTA payload over plain http on 127.0.0.1.
+		// Any leftover server.crt/server.pem would make the local server TLS-only
+		// and break that http flow, so remove stale copies from the documents dir.
+		let docs = URL.documentsDirectory
+		for name in ["server.crt", "server.pem", "commonName.txt"] {
+			let file = docs.appendingPathComponent(name)
+			if FileManager.default.fileExists(atPath: file.path) {
+				try? FileManager.default.removeItem(at: file)
+			}
+		}
 	}
 	
 	private func _createPipeline() {

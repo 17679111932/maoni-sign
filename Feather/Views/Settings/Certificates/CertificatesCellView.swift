@@ -22,38 +22,36 @@ struct CertificatesCellView: View {
 		let devices = data?.ProvisionedDevices ?? []
 		return devices.first(where: { !$0.isEmpty })
 	}
+
+	// Expiration date shown as "yyyy-MM-dd HH:mm".
+	private static let _expirationFormatter: DateFormatter = {
+		let formatter = DateFormatter()
+		formatter.dateFormat = "yyyy-MM-dd HH:mm"
+		return formatter
+	}()
+
+	private var _expirationText: String {
+		let date = cert.expiration ?? data?.ExpirationDate
+		return date.map { Self._expirationFormatter.string(from: $0) } ?? .localized("Unknown")
+	}
 	
 	// MARK: Body
 	var body: some View {
 		VStack(spacing: 6) {
-			let title = {
-				var title = cert.nickname ?? data?.Name ?? .localized("Unknown")
-				
-				if let getTaskAllow = data?.Entitlements?["get-task-allow"]?.value as? Bool, getTaskAllow == true {
-					title = "🐞 \(title)"
-				}
-				
-				return title
-			}()
-			
 			VStack(alignment: .leading, spacing: 2) {
-				Text(title)
+				// Title: UDID (fallback to nickname when no device bound).
+				let titleText = _udid ?? cert.nickname ?? data?.Name ?? .localized("Unknown")
+				Text(titleText)
 					.font(.headline)
 					.lineLimit(1)
+					.truncationMode(.middle)
+					.onTapGesture { _isUDIDAlertPresenting = true }
 				
-				if let udid = _udid {
-					Text(udid)
-						.font(.subheadline)
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
-						.truncationMode(.middle)
-						.onTapGesture { _isUDIDAlertPresenting = true }
-				} else {
-					Text(data?.AppIDName ?? .localized("Unknown"))
-						.font(.subheadline)
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
-				}
+				// Subtitle: expiration date, e.g. 2027-03-19 05:02.
+				Text(_expirationText)
+					.font(.subheadline)
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			
