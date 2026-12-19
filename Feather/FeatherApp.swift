@@ -100,6 +100,21 @@ struct FeatherApp: App {
 				}
 				return
 			}
+			/// feather://sources-refresh re-fetches the default sources from the backend manifest.
+			if url.host == "sources-refresh" {
+				DefaultSourcesLoader.shared.refreshFromManifest { result in
+					let title = "软件源"
+					let message: String
+					switch result {
+					case .success(let count): message = "同步完成，导入 \(count) 个软件源。"
+					case .failure(let error): message = error.localizedDescription
+					}
+					DispatchQueue.main.async {
+						UIAlertController.showAlertWithOk(title: title, message: message)
+					}
+				}
+				return
+			}
 			/// feather://cert-sync triggers a manual sync using stored credentials.
 			if url.host == "cert-sync" {
 				CertificatePlatformService.shared.sync { result in
@@ -227,6 +242,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 		_createDocumentsDirectories()
 		ResetView.clearWorkCache()
 		_addDefaultCertificates()
+		DefaultSourcesLoader.shared.autoImportIfNeeded()
 		CertificatePlatformService.shared.autoSyncIfNeeded()
 		return true
 	}
