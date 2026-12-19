@@ -32,7 +32,8 @@ struct CertificatesCellView: View {
 
 	private var _expirationText: String {
 		let date = cert.expiration ?? data?.ExpirationDate
-		return date.map { Self._expirationFormatter.string(from: $0) } ?? .localized("Unknown")
+		let value = date.map { Self._expirationFormatter.string(from: $0) } ?? .localized("Unknown")
+		return "到期时间：" + value
 	}
 	
 	// MARK: Body
