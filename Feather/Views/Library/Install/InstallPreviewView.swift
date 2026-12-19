@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Combine
 import NimbleViews
 import IDeviceSwift
 import OSLog
@@ -17,19 +18,37 @@ struct InstallPreviewView: View {
 	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
 	@State private var progressTask: Task<Void, Never>?
 	@State private var _isUploading = false
-	
+
+	// 服务端 OTA 分阶段进度与状态
+	private enum SignPhase: Equatable {
+		case packaging   // 正在签名/打包
+		case uploading   // 正在上传到安装服务器
+		case finished    // 签名完成，已唤起系统安装
+	}
+	@State private var _phase: SignPhase = .packaging
+	@State private var _signProgress: Double = 0
+	@State private var _installURL: URL?
+
 	var app: AppInfoPresentable
 	@StateObject var viewModel: InstallerStatusViewModel
-	
+
 	@State var isSharing: Bool
-	
+
 	init(app: AppInfoPresentable, isSharing: Bool = false) {
 		self.app = app
 		self.isSharing = isSharing
 		let viewModel = InstallerStatusViewModel(isIdevice: false)
 		self._viewModel = StateObject(wrappedValue: viewModel)
 	}
-	
+
+	private var _phaseText: String {
+		switch _phase {
+		case .packaging: return "正在签名并打包…"
+		case .uploading: return "正在上传到安装服务器…"
+		case .finished:  return "签名完成，正在唤起安装…"
+		}
+	}
+
 	// MARK: Body
 	var body: some View {
 		let cornerRadius = {
@@ -39,10 +58,31 @@ struct InstallPreviewView: View {
 				10.5
 			}
 		}()
-		
+
 		ZStack {
+			// 图标脉冲 + 环形进度，签名完成时淡出
 			InstallProgressView(app: app, viewModel: viewModel)
-			_status()
+				.opacity(_phase == .finished ? 0.3 : 1)
+
+			// 完成对勾
+			if _phase == .finished {
+				Image(systemName: "checkmark.circle.fill")
+					.font(.system(size: 52))
+					.foregroundStyle(.green)
+					.shadow(radius: 6)
+					.transition(.scale.combined(with: .opacity))
+			}
+
+			// 底部：线性进度条 + 状态文字 + 百分比
+			VStack(alignment: .leading, spacing: 10) {
+				ProgressView(value: _signProgress)
+					.progressViewStyle(.linear)
+					.tint(_phase == .finished ? Color.green : Color.accentColor)
+				_status()
+			}
+			.padding()
+			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+
 			_button()
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -61,6 +101,15 @@ struct InstallPreviewView: View {
 				break
 			}
 		}
+		// 签名/上传阶段平滑推进进度条，等真实响应到达后置 1.0
+		.onReceive(Timer.publish(every: 0.08, on: .main, in: .common).autoconnect()) { _ in
+			guard !isSharing else { return }
+			if _phase == .packaging, _signProgress < 0.45 {
+				_signProgress = min(0.45, _signProgress + 0.01)
+			} else if _phase == .uploading, _signProgress < 0.92 {
+				_signProgress = min(0.92, _signProgress + 0.015)
+			}
+		}
 		.onAppear(perform: _install)
 		
 		#if !targetEnvironment(macCatalyst)
@@ -77,24 +126,38 @@ struct InstallPreviewView: View {
 			BackgroundAudioManager.shared.stop()
 			#endif
 		}
+		.animation(.easeInOut(duration: 0.3), value: _phase)
 	}
 	
 	@ViewBuilder
 	private func _status() -> some View {
-		Label(
-			_isUploading ? "正在上传到安装服务器…" : viewModel.statusLabel,
-			systemImage: viewModel.statusImage
-		)
-		.padding()
-		.labelStyle(.titleAndIcon)
-		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-		.animation(.smooth, value: viewModel.statusImage)
+		let text = isSharing ? viewModel.statusLabel : _phaseText
+		let image = isSharing
+			? viewModel.statusImage
+			: (_phase == .finished ? "checkmark.circle.fill" : "paperplane.fill")
+		HStack(spacing: 8) {
+			Label(text, systemImage: image)
+				.font(.caption)
+				.foregroundStyle(_phase == .finished ? Color.green : Color.primary)
+			Spacer()
+			Text("\(Int((_signProgress * 100).rounded()))%")
+				.font(.caption.monospacedDigit())
+				.foregroundStyle(.secondary)
+		}
 	}
 	
 	@ViewBuilder
 	private func _button() -> some View {
 		ZStack {
-			if viewModel.isCompleted {
+			if !isSharing, _phase == .finished, let installURL = _installURL {
+				Button {
+					OTAUploader.openInstallURL(installURL)
+				} label: {
+					NBButton("重新打开安装", systemImage: "arrow.up.right.square", style: .text)
+				}
+				.padding()
+				.compatTransition()
+			} else if isSharing, viewModel.isCompleted {
 				Button {
 					UIApplication.openApp(with: app.identifier ?? "")
 				} label: {
@@ -105,7 +168,7 @@ struct InstallPreviewView: View {
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-		.animation(.easeInOut(duration: 0.3), value: viewModel.isCompleted)
+		.animation(.easeInOut(duration: 0.3), value: _phase)
 	}
 	
 	private func _install() {
@@ -126,6 +189,13 @@ struct InstallPreviewView: View {
 
 		Task.detached {
 			do {
+				await MainActor.run {
+					if !sharing {
+						self._phase = .packaging
+						self._signProgress = 0.02
+					}
+				}
+
 				let handler = await ArchiveHandler(app: app, viewModel: viewModel)
 				try await handler.move()
 
@@ -145,7 +215,8 @@ struct InstallPreviewView: View {
 				} else {
 					// 服务端 OTA 分发：上传已签名 IPA → 拿 itms-services 链接 → 系统安装框
 					await MainActor.run {
-						_isUploading = true
+						self._phase = .uploading
+						self._isUploading = true
 						viewModel.status = .sendingPayload
 					}
 
@@ -157,14 +228,24 @@ struct InstallPreviewView: View {
 					)
 
 					await MainActor.run {
-						_isUploading = false
+						self._isUploading = false
+						self._signProgress = 1.0
+						self._phase = .finished
+						self._installURL = result.installURL
 						viewModel.status = .ready
-						OTAUploader.openInstallURL(result.installURL)
 					}
+
+					// 先展示“签名完成”片刻，再唤起系统 OTA 安装弹窗
+					try? await Task.sleep(nanoseconds: 900_000_000)
+					await MainActor.run { OTAUploader.openInstallURL(result.installURL) }
+
+					// 系统安装已接管，关闭“准备”sheet，避免它一直挂着
+					try? await Task.sleep(nanoseconds: 1_200_000_000)
+					await MainActor.run { dismiss() }
 				}
 			} catch {
 				await MainActor.run {
-					_isUploading = false
+					self._isUploading = false
 					UIAlertController.showAlertWithOk(
 						title: .localized("Install"),
 						message: String(describing: error),
@@ -176,7 +257,7 @@ struct InstallPreviewView: View {
 			}
 		}
 	}
-	
+
 	private func startInstallProgressPolling(
 		bundleID: String,
 		viewModel: InstallerStatusViewModel

@@ -102,30 +102,84 @@ struct DownloadButtonView: View {
 		return SourceAppProvenance(sourceURL: sourceURL, repository: source, app: app)
 	}
 
-	/// Locked apps (paid sources) have no downloadURL. Show an alert that lets the
-	/// user open the source's purchase link (payURL), then refresh the repository
-	/// after activating their code so the downloadURL becomes available.
+	/// Locked apps (paid sources) have no downloadURL. Present an alert with a
+	/// code field: the user can paste their purchased code for in-app activation
+	/// (unlockURL?code=&udid=), open the purchase link (payURL), or just refresh.
 	private func _showUnlockAlert() {
-		var actions: [UIAlertAction] = []
+		let alert = UIAlertController(
+			title: "需要解锁",
+			message: "输入购买到的解锁码激活，或前往购买；激活成功后软件源会自动刷新。",
+			preferredStyle: .alert
+		)
+
+		alert.addTextField { field in
+			field.placeholder = "解锁码"
+			field.autocapitalizationType = .allCharacters
+			field.autocorrectionType = .no
+			field.spellCheckingType = .no
+			field.returnKeyType = .done
+		}
+
+		let unlockURL = source?.unlockURL
+		let udid = SourceUnlocker.resolveUDID(sourceURL: sourceURL, message: source?.sourceMessage)
+
+		// 应用内激活卡密
+		alert.addAction(
+			UIAlertAction(title: "激活解锁码", style: .default) { [weak alert] _ in
+				let code = alert?.textFields?.first?.text?
+					.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+				guard !code.isEmpty else {
+					UIAlertController.showAlertWithOk(title: "解锁", message: "请先输入解锁码。")
+					return
+				}
+				guard let unlockURL else {
+					UIAlertController.showAlertWithOk(title: "解锁", message: "该源不支持应用内激活，请前往购买。")
+					return
+				}
+				Task {
+					do {
+						let msg = try await SourceUnlocker.activate(code: code, unlockURL: unlockURL, udid: udid)
+						await MainActor.run {
+							if msg.contains("解锁成功") {
+								UIAlertController.showAlertWithOk(
+									title: "解锁成功",
+									message: "正在重新加载软件源…",
+									action: {
+										NotificationCenter.default.post(name: .featherRefreshSources, object: nil)
+									}
+								)
+							} else {
+								UIAlertController.showAlertWithOk(
+									title: "激活失败",
+									message: msg.isEmpty ? "服务端未返回有效提示。" : msg
+								)
+							}
+						}
+					} catch {
+						await MainActor.run {
+							UIAlertController.showAlertWithOk(title: "激活失败", message: error.localizedDescription)
+						}
+					}
+				}
+			}
+		)
 
 		if let payURL = source?.payURL {
-			actions.append(
+			alert.addAction(
 				UIAlertAction(title: "购买解锁码", style: .default) { _ in
 					UIApplication.open(payURL)
 				}
 			)
 		}
 
-		actions.append(
+		alert.addAction(
 			UIAlertAction(title: "已解锁，刷新", style: .default) { _ in
 				NotificationCenter.default.post(name: .featherRefreshSources, object: nil)
 			}
 		)
 
-		UIAlertController.showAlertWithCancel(
-			title: "需要解锁",
-			message: "此应用需要解锁码。购买并激活后，点“已解锁，刷新”重新加载软件源即可下载。",
-			actions: actions
-		)
+		alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+
+		UIApplication.topViewController()?.present(alert, animated: true)
 	}
 }
