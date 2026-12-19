@@ -52,9 +52,6 @@ struct SettingsView: View {
 					NavigationLink(destination: CertificatesView()) {
 						Label(.localized("Certificates"), systemImage: "checkmark.seal")
 					}
-					NavigationLink(destination: CertPlatformConfigView()) {
-						Label("证书站配置", systemImage: "server.rack")
-					}
 
 				} footer: {
 					Text(.localized("Add and manage certificates used for signing applications."))
@@ -125,84 +122,6 @@ extension SettingsView {
 			}
 		} footer: {
 			Text(.localized("All of the apps files are contained in the documents directory, here are some quick links to these."))
-		}
-	}
-}
-
-// MARK: - 证书站配置
-struct CertPlatformConfigView: View {
-	@State private var token: String = ""
-	@State private var udid: String = ""
-	@State private var endpoint: String = CertificatePlatformConfig.defaultEndpoint
-	@State private var autoSync: Bool = true
-	@State private var message: String = ""
-	@State private var busy: Bool = false
-
-	var body: some View {
-		Form {
-			Section {
-				SecureField("证书站 Token", text: $token)
-				TextField("UDID", text: $udid)
-					.textInputAutocapitalization(.never)
-					.autocorrectionDisabled()
-				TextField("接口地址", text: $endpoint)
-					.textInputAutocapitalization(.never)
-					.autocorrectionDisabled()
-				Toggle("启动时自动同步", isOn: $autoSync)
-			} footer: {
-				Text("Token 来自你的证书站；UDID 留空则使用设备 ID。接口默认指向 cer.zyxq.cc。")
-			}
-			Section {
-				Button {
-					saveAndSync()
-				} label: {
-					if busy {
-						ProgressView()
-					} else {
-						Label("保存并同步证书", systemImage: "arrow.triangle.2.circlepath")
-					}
-				}
-				.disabled(busy)
-				Button("仅立即同步", systemImage: "square.and.arrow.down") {
-					syncOnly()
-				}
-				.disabled(busy)
-			}
-			if !message.isEmpty {
-				Section {
-					Text(message).font(.footnote)
-				}
-			}
-		}
-		.navigationTitle("证书站配置")
-		.onAppear { load() }
-	}
-
-	private func load() {
-		token = CertificatePlatformConfig.token ?? ""
-		udid = UserDefaults.standard.string(forKey: "feather.certPlatform.udid") ?? ""
-		endpoint = UserDefaults.standard.string(forKey: "feather.certPlatform.endpoint") ?? CertificatePlatformConfig.defaultEndpoint
-		autoSync = CertificatePlatformConfig.autoSync
-	}
-
-	private func saveAndSync() {
-		CertificatePlatformConfig.configure(endpoint: endpoint, token: token, udid: udid, autoSync: autoSync)
-		syncOnly()
-	}
-
-	private func syncOnly() {
-		busy = true
-		message = "同步中…"
-		CertificatePlatformService.shared.sync { result in
-			DispatchQueue.main.async {
-				busy = false
-				switch result {
-				case .success(let count):
-					message = "同步完成，导入 \(count) 张证书。"
-				case .failure(let error):
-					message = "同步失败：\(error.localizedDescription)"
-				}
-			}
 		}
 	}
 }
