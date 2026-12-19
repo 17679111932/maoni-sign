@@ -42,7 +42,9 @@ struct DownloadButtonView: View {
 				.compatTransition()
 			} else {
 				Button {
-					if let url = app.currentDownloadUrl {
+					if app.isLocked {
+						_showUnlockAlert()
+					} else if let url = app.currentDownloadUrl {
 						_ = downloadManager.startDownload(
 							from: url,
 							id: app.currentUniqueId,
@@ -50,14 +52,20 @@ struct DownloadButtonView: View {
 						)
 					}
 				} label: {
-					Text(.localized("Get"))
-						.lineLimit(0)
-						.font(.headline.bold())
-						.foregroundStyle(Color.accentColor)
-						.padding(.horizontal, 24)
-						.padding(.vertical, 6)
-						.background(Color(uiColor: .quaternarySystemFill))
-						.clipShape(Capsule())
+					Group {
+						if app.isLocked {
+							Text("解锁")
+						} else {
+							Text(.localized("Get"))
+						}
+					}
+					.lineLimit(0)
+					.font(.headline.bold())
+					.foregroundStyle(Color.accentColor)
+					.padding(.horizontal, 24)
+					.padding(.vertical, 6)
+					.background(Color(uiColor: .quaternarySystemFill))
+					.clipShape(Capsule())
 				}
 				.buttonStyle(.borderless)
 				.compatTransition()
@@ -92,5 +100,32 @@ struct DownloadButtonView: View {
 	private func _sourceProvenance() -> SourceAppProvenance? {
 		guard let source else { return nil }
 		return SourceAppProvenance(sourceURL: sourceURL, repository: source, app: app)
+	}
+
+	/// Locked apps (paid sources) have no downloadURL. Show an alert that lets the
+	/// user open the source's purchase link (payURL), then refresh the repository
+	/// after activating their code so the downloadURL becomes available.
+	private func _showUnlockAlert() {
+		var actions: [UIAlertAction] = []
+
+		if let payURL = source?.payURL {
+			actions.append(
+				UIAlertAction(title: "购买解锁码", style: .default) { _ in
+					UIApplication.open(payURL)
+				}
+			)
+		}
+
+		actions.append(
+			UIAlertAction(title: "已解锁，刷新", style: .default) { _ in
+				NotificationCenter.default.post(name: .featherRefreshSources, object: nil)
+			}
+		)
+
+		UIAlertController.showAlertWithCancel(
+			title: "需要解锁",
+			message: "此应用需要解锁码。购买并激活后，点“已解锁，刷新”重新加载软件源即可下载。",
+			actions: actions
+		)
 	}
 }

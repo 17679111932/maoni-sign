@@ -10,6 +10,12 @@ import AltSourceKit
 import SwiftUI
 import NimbleJSON
 
+extension Notification.Name {
+	/// Posted by the unlock alert after a paid-source code is activated.
+	/// SourcesView listens and re-fetches so locked apps gain their downloadURL.
+	static let featherRefreshSources = Notification.Name("featherRefreshSources")
+}
+
 // MARK: - Class
 final class SourcesViewModel: ObservableObject {
 	static let shared = SourcesViewModel()

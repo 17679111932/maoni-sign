@@ -31,6 +31,12 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 	public var patreonURL: URL?
 	public var userInfo: UserInfo?
 
+	// paid source (e.g. 猫腻源 zyxq.cc): purchase link, unlock endpoint and notice.
+	// Feather uses payURL to drive the "Unlock" button when an app is locked.
+	public var payURL: URL?
+	public var unlockURL: URL?
+	public var sourceMessage: String?
+
 	// apps, news etc.
 	public var apps: [App]
 	public var featuredApps: [App.ID]?
@@ -64,6 +70,11 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 
 		self.userInfo = try? container.decode(UserInfo.self, forKey: .userInfo)
 
+		// Paid source fields — tolerate string/URL variants, never fail decoding.
+		self.payURL = try? container.decode(URL.self, forKey: .payURL)
+		self.unlockURL = try? container.decode(URL.self, forKey: .unlockURL)
+		self.sourceMessage = try? container.decode(String.self, forKey: .sourceMessage)
+
 		let decodedApps = try? container.decode([App].self, forKey: .apps)
 		guard
 			let apps = decodedApps,
@@ -86,12 +97,15 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 
 	public enum CodingKeys: String, CodingKey {
 		case id = "identifier"
+		case sourceMessage = "message"
 		case name,
 		     subtitle,
 		     description,
 		     website,
 		     patreonURL,
 		     userInfo,
+		     payURL,
+		     unlockURL,
 		     iconURL,
 		     headerURL,
 		     tintColor,
@@ -170,6 +184,10 @@ extension ASRepository {
 		
 		public var marketplaceID: String?
 
+		/// Paid source lock flag. "1"/1 means the app requires an unlock code;
+		/// such apps ship with an empty downloadURL until the UDID is activated.
+		public var lock: String?
+
 		public struct Screenshots: Decodable, Hashable, Sendable {
 			public var iPhone: [URL]?
 			public var iPad: [URL]?
@@ -241,6 +259,11 @@ extension ASRepository {
 
 			self.screenshotURLs = try? container.decode([URL].self, forKey: .screenshotURLs)
 
+			// Paid sources use a string ("1") or a number (1) for the lock flag.
+			self.lock =
+				(try? container.decode(String.self, forKey: .lock))
+					?? (try? container.decode(Int.self, forKey: .lock)).flatMap { String($0) }
+
 			if
 				let marketplaceID = try? container.decode(String.self, forKey: .marketplaceID),
 				!marketplaceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -300,6 +323,7 @@ extension ASRepository {
 			case permissions, appPermissions
 			case screenshots, screenshotURLs
 			case marketplaceID
+			case lock
 		}
 		
 		public var currentAppVersion: Version? {
@@ -323,7 +347,16 @@ extension ASRepository {
 		}
 		
 		public var currentDownloadUrl: URL? {
-			currentAppVersion?.downloadURL ?? downloadURL
+			let candidate = currentAppVersion?.downloadURL ?? downloadURL
+			// Paid sources ship an empty string ("") for locked apps. Foundation
+			// decodes that into a non-nil relative URL, so drop empty values here.
+			guard
+				let candidate,
+				!candidate.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			else {
+				return nil
+			}
+			return candidate
 		}
 		
 		public var currentDate: DateParsed? {
@@ -332,6 +365,13 @@ extension ASRepository {
 		
 		public var currentDescription: String? {
 			subtitle ?? localizedDescription
+		}
+
+		/// An app is locked when the source marks it with lock=1 and provides
+		/// no usable download link. Free apps (lock nil/0) with a link stay downloadable.
+		public var isLocked: Bool {
+			let locked = lock.map { $0 == "1" } ?? false
+			return locked && currentDownloadUrl == nil
 		}
 		
 		// "UNIQUE" hahaha
