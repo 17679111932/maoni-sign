@@ -1,0 +1,43 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+      - build/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode
+        run: |
+          if [ -d "/Applications/Xcode_26.3.0.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.0.app
+          fi
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Build unsigned IPA (iOS only)
+        run: make iphoneos
+
+      - name: Verify artifact
+        run: ls -lh packages/
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather-unsigned
+          path: packages/Feather.ipa
+          if-no-files-found: error
+          retention-days: 30
