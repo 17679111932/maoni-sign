@@ -143,14 +143,16 @@ final class CertificatePlatformService {
 
 		if let code = root["code"] {
 			let accepted: Bool
-			if let int = code as? Int {
-				accepted = int == 0 || int == 200
+			if let bool = code as? Bool {
+				accepted = bool
+			} else if let int = code as? Int {
+				accepted = int == 1 || int == 200
 			} else if let number = code as? NSNumber {
-				accepted = number.intValue == 0 || number.intValue == 200
+				accepted = number.intValue == 1 || number.intValue == 200
 			} else if let string = code as? String {
-				accepted = string == "0" || string == "200"
+				accepted = string == "1" || string == "200"
 			} else {
-				accepted = true
+				accepted = false
 			}
 			if !accepted {
 				let message = (root["msg"] as? String) ?? (root["message"] as? String) ?? "未知错误"
@@ -169,18 +171,19 @@ final class CertificatePlatformService {
 
 		let payloads = dictionaries.compactMap { dict -> CertificatePayload? in
 			guard
-				let p12 = string(in: dict, keys: ["p12", "p12_base64", "p12Base64", "cert", "certificate", "certificate_base64"]),
-				let provision = string(in: dict, keys: ["mobileprovision", "mobile_provision", "mobileprovision_base64", "provision", "profile", "provisioning_profile"]),
+				let p12 = string(in: dict, keys: ["p12", "p12_base64", "p12Base64", "base64p12", "base64_p12", "cert_p12", "cert", "certificate", "certificate_base64", "p12Data"]),
+				let provision = string(in: dict, keys: ["mobileprovision", "mobile_provision", "mobileprovision_base64", "mp", "mp_base64", "base64mp", "base64_mp", "provision", "profile", "provisioning_profile", "mobileProvision"]),
 				let p12Data = Data(base64Encoded: Self.normalizedBase64(p12)),
 				let provisionData = Data(base64Encoded: Self.normalizedBase64(provision)),
 				!p12Data.isEmpty, !provisionData.isEmpty
 			else { return nil }
 
-			let rawPassword = string(in: dict, keys: ["password", "pwd", "p12_password", "p12Password"]) ?? ""
+			let rawPassword = string(in: dict, keys: ["password", "pwd", "pass", "p12password", "p12_password", "p12Password"]) ?? ""
+			let resolvedPassword = resolvePassword(rawPassword)
 			return CertificatePayload(
 				p12: p12,
 				provision: provision,
-				password: resolvePassword(rawPassword),
+				password: resolvedPassword.isEmpty ? "1" : resolvedPassword,
 				nickname: string(in: dict, keys: ["nickname", "name", "title", "cert_name"])
 			)
 		}
@@ -193,8 +196,8 @@ final class CertificatePlatformService {
 		guard depth < 4 else { return [] }
 		var result: [[String: Any]] = []
 
-		if string(in: object, keys: ["p12", "p12_base64", "p12Base64", "cert", "certificate", "certificate_base64"]) != nil,
-		   string(in: object, keys: ["mobileprovision", "mobile_provision", "provision", "profile", "provisioning_profile"]) != nil {
+		if string(in: object, keys: ["p12", "p12_base64", "p12Base64", "base64p12", "base64_p12", "cert_p12", "cert", "certificate", "certificate_base64", "p12Data"]) != nil,
+		   string(in: object, keys: ["mobileprovision", "mobile_provision", "mobileprovision_base64", "mp", "mp_base64", "base64mp", "base64_mp", "provision", "profile", "provisioning_profile", "mobileProvision"]) != nil {
 			result.append(object)
 		}
 
