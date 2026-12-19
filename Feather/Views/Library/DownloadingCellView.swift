@@ -10,7 +10,7 @@ import Combine
 import NimbleExtensions
 
 struct DownloadingCellView: View {
-	@ObservedObject var download: Download
+	let download: Download
 	@State private var progress: Double = 0
 	@State private var unpackageProgress: Double = 0
 	@State private var bytesDownloaded: Int64 = 0

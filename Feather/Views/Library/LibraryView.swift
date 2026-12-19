@@ -83,83 +83,7 @@ struct LibraryView: View {
 			displayMode: .inline
 		) {
 			NBListAdaptable {
-				// Imported mode: segmented switch between Unsigned apps and Downloading list
-				if mode == .imported {
-					Section {
-						Picker("", selection: $_importedTab) {
-							Text("未签名").tag(0)
-							Text("下载中").tag(1)
-						}
-						.pickerStyle(.segmented)
-						.listRowInsets(EdgeInsets())
-					}
-				}
-
-				if mode == .imported, _importedTab == 1 {
-					// Downloading: live list of in-progress downloads
-					Section {
-						if downloadManager.downloads.isEmpty {
-							HStack {
-								Spacer()
-								Text("暂无下载中的 IPA")
-									.font(.subheadline)
-									.foregroundStyle(.secondary)
-									.padding(.vertical, 40)
-								Spacer()
-							}
-						} else {
-							ForEach(downloadManager.downloads) { download in
-								DownloadingCellView(download: download)
-							}
-						}
-					} header: {
-						Text("下载中")
-					}
-				}
-
-				if
-					mode != .imported || _importedTab == 0,
-					!_filteredSignedApps.isEmpty,
-					_selectedScope == .all || _selectedScope == .signed
-				{
-					NBSection(
-						.localized("Signed"),
-						secondary: _filteredSignedApps.count.description
-					) {
-						ForEach(_filteredSignedApps, id: \.uuid) { app in
-							LibraryCellView(
-								app: app,
-								selectedInfoAppPresenting: $_selectedInfoAppPresenting,
-								selectedSigningAppPresenting: $_selectedSigningAppPresenting,
-								selectedInstallAppPresenting: $_selectedInstallAppPresenting,
-								selectedAppUUIDs: $_selectedAppUUIDs
-							)
-							.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
-						}
-					}
-				}
-				
-				if
-					mode != .signed && (mode != .imported || _importedTab == 0),
-					!_filteredImportedApps.isEmpty,
-					_selectedScope == .all || _selectedScope == .imported
-				{
-					NBSection(
-						.localized("Imported"),
-						secondary: _filteredImportedApps.count.description
-					) {
-						ForEach(_filteredImportedApps, id: \.uuid) { app in
-							LibraryCellView(
-								app: app,
-								selectedInfoAppPresenting: $_selectedInfoAppPresenting,
-								selectedSigningAppPresenting: $_selectedSigningAppPresenting,
-								selectedInstallAppPresenting: $_selectedInstallAppPresenting,
-								selectedAppUUIDs: $_selectedAppUUIDs
-							)
-							.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
-						}
-					}
-				}
+				_listContent
 			}
 			.searchable(text: $_searchText, placement: .platform())
 			.compatSearchScopes($_selectedScope) {
@@ -169,26 +93,7 @@ struct LibraryView: View {
 			}
 			.scrollDismissesKeyboard(.interactively)
 			.overlay {
-				// Signed mode: no import prompt, just a plain message.
-				if mode == .signed, _filteredSignedApps.isEmpty {
-					if #available(iOS 17, *) {
-						ContentUnavailableView {
-							Label("无已签名的应用", systemImage: "questionmark.app.fill")
-						} description: {
-							Text(" ")
-						}
-					}
-				}
-				// Imported / unsigned tab: show message when no imported apps.
-				if mode == .imported, _importedTab == 0, _filteredImportedApps.isEmpty {
-					if #available(iOS 17, *) {
-						ContentUnavailableView {
-							Label("无未签名的应用", systemImage: "questionmark.app.fill")
-						} description: {
-							Text("通过右上角 + 导入 IPA 文件")
-						}
-					}
-				}
+				_emptyOverlay
 			}
 			.toolbar {
 				ToolbarItem(placement: .topBarLeading) {
@@ -307,6 +212,113 @@ struct LibraryView: View {
 
 // MARK: - Extension: View
 extension LibraryView {
+	// List content extracted to keep the body expression simple enough for
+	// the type-checker (avoids "unable to type-check in reasonable time").
+	@ViewBuilder
+	private var _listContent: some View {
+		// Imported mode: segmented switch between Unsigned apps and Downloading list
+		if mode == .imported {
+			Section {
+				Picker("", selection: $_importedTab) {
+					Text("未签名").tag(0)
+					Text("下载中").tag(1)
+				}
+				.pickerStyle(.segmented)
+				.listRowInsets(EdgeInsets())
+			}
+		}
+
+		if mode == .imported, _importedTab == 1 {
+			// Downloading: live list of in-progress downloads
+			Section {
+				if downloadManager.downloads.isEmpty {
+					HStack {
+						Spacer()
+						Text("暂无下载中的 IPA")
+							.font(.subheadline)
+							.foregroundStyle(.secondary)
+							.padding(.vertical, 40)
+						Spacer()
+					}
+				} else {
+					ForEach(downloadManager.downloads) { download in
+						DownloadingCellView(download: download)
+					}
+				}
+			} header: {
+				Text("下载中")
+			}
+		}
+
+		if
+			mode != .imported || _importedTab == 0,
+			!_filteredSignedApps.isEmpty,
+			_selectedScope == .all || _selectedScope == .signed
+		{
+			NBSection(
+				.localized("Signed"),
+				secondary: _filteredSignedApps.count.description
+			) {
+				ForEach(_filteredSignedApps, id: \.uuid) { app in
+					LibraryCellView(
+						app: app,
+						selectedInfoAppPresenting: $_selectedInfoAppPresenting,
+						selectedSigningAppPresenting: $_selectedSigningAppPresenting,
+						selectedInstallAppPresenting: $_selectedInstallAppPresenting,
+						selectedAppUUIDs: $_selectedAppUUIDs
+					)
+					.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
+				}
+			}
+		}
+
+		if
+			mode != .signed && (mode != .imported || _importedTab == 0),
+			!_filteredImportedApps.isEmpty,
+			_selectedScope == .all || _selectedScope == .imported
+		{
+			NBSection(
+				.localized("Imported"),
+				secondary: _filteredImportedApps.count.description
+			) {
+				ForEach(_filteredImportedApps, id: \.uuid) { app in
+					LibraryCellView(
+						app: app,
+						selectedInfoAppPresenting: $_selectedInfoAppPresenting,
+						selectedSigningAppPresenting: $_selectedSigningAppPresenting,
+						selectedInstallAppPresenting: $_selectedInstallAppPresenting,
+						selectedAppUUIDs: $_selectedAppUUIDs
+					)
+					.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
+				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	private var _emptyOverlay: some View {
+		// Signed mode: no import prompt, just a plain message.
+		if mode == .signed, _filteredSignedApps.isEmpty {
+			if #available(iOS 17, *) {
+				ContentUnavailableView {
+					Label("无已签名的应用", systemImage: "questionmark.app.fill")
+				} description: {
+					Text(" ")
+				}
+			}
+		}
+		// Imported / unsigned tab: show message when no imported apps.
+		if mode == .imported, _importedTab == 0, _filteredImportedApps.isEmpty {
+			if #available(iOS 17, *) {
+				ContentUnavailableView {
+					Label("无未签名的应用", systemImage: "questionmark.app.fill")
+				} description: {
+					Text("通过右上角 + 导入 IPA 文件")
+				}
+			}
+		}
+	}
+
 	@ViewBuilder
 	private func _importActions() -> some View {
 		Button(.localized("Import from Files"), systemImage: "folder") {
