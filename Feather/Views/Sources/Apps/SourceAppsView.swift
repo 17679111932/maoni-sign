@@ -188,13 +188,11 @@ struct SourceAppsView: View {
 		
 		Task {
 			let loadedSources = object.compactMap { source -> SourceRepositoryContext? in
-				guard let repository = viewModel.sources[source] else { return nil }
+				guard let baseRepo = viewModel.sources[source] else { return nil }
 				// Apply category filter when one is selected.
-				var repository = repository
+				var repository = baseRepo
 				if let type = _selectedType {
-					var apps = repository.apps
-					apps = apps.filter { $0.type == type }
-					repository.apps = apps
+					repository.apps = repository.apps.filter { $0.type == type }
 				}
 				return SourceRepositoryContext(sourceURL: source.sourceURL, repository: repository)
 			}
