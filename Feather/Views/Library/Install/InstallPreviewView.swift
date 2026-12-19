@@ -15,23 +15,19 @@ struct InstallPreviewView: View {
 	@Environment(\.dismiss) var dismiss
 
 	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
-	@AppStorage("Feather.installationMethod") private var _installationMethod: Int = 0
-	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 0
-	@State private var _isWebviewPresenting = false
 	@State private var progressTask: Task<Void, Never>?
+	@State private var _isUploading = false
 	
 	var app: AppInfoPresentable
 	@StateObject var viewModel: InstallerStatusViewModel
-	@StateObject var installer: ServerInstaller
 	
 	@State var isSharing: Bool
 	
 	init(app: AppInfoPresentable, isSharing: Bool = false) {
 		self.app = app
 		self.isSharing = isSharing
-		let viewModel = InstallerStatusViewModel(isIdevice: UserDefaults.standard.integer(forKey: "Feather.installationMethod") == 1)
+		let viewModel = InstallerStatusViewModel(isIdevice: false)
 		self._viewModel = StateObject(wrappedValue: viewModel)
-		self._installer = StateObject(wrappedValue: try! ServerInstaller(app: app, viewModel: viewModel))
 	}
 	
 	// MARK: Body
@@ -53,42 +49,16 @@ struct InstallPreviewView: View {
 		.background(Color(UIColor.secondarySystemBackground))
 		.cornerRadius(cornerRadius)
 		.padding()
-		.sheet(isPresented: $_isWebviewPresenting) {
-			SafariRepresentableView(url: installer.pageEndpoint).ignoresSafeArea()
-		}
 		.onReceive(viewModel.$status) { newStatus in
-			if _installationMethod == 0 {
-				if case .ready = newStatus {
-					if _serverMethod == 0 {
-						UIApplication.shared.open(URL(string: installer.iTunesLink)!)
-					} else if _serverMethod == 1 {
-						_isWebviewPresenting = true
-					}
-				}
-				
-				if case .sendingPayload = newStatus, _serverMethod == 1 {
-					_isWebviewPresenting = false
-				}
-				
-				if case .installing = newStatus {
-					if progressTask == nil {
-						progressTask = startInstallProgressPolling(
-							bundleID: app.identifier!,
-							viewModel: viewModel
-						)
-					}
-				}
-				
-				switch newStatus {
-				case .completed, .broken(_):
-					progressTask?.cancel()
-					progressTask = nil
-					#if !targetEnvironment(macCatalyst)
-					BackgroundAudioManager.shared.stop()
-					#endif
-				default:
-					break
-				}
+			switch newStatus {
+			case .completed, .broken(_):
+				progressTask?.cancel()
+				progressTask = nil
+				#if !targetEnvironment(macCatalyst)
+				BackgroundAudioManager.shared.stop()
+				#endif
+			default:
+				break
 			}
 		}
 		.onAppear(perform: _install)
@@ -111,11 +81,14 @@ struct InstallPreviewView: View {
 	
 	@ViewBuilder
 	private func _status() -> some View {
-		Label(viewModel.statusLabel, systemImage: viewModel.statusImage)
-			.padding()
-			.labelStyle(.titleAndIcon)
-			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-			.animation(.smooth, value: viewModel.statusImage)
+		Label(
+			_isUploading ? "正在上传到安装服务器…" : viewModel.statusLabel,
+			systemImage: viewModel.statusImage
+		)
+		.padding()
+		.labelStyle(.titleAndIcon)
+		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+		.animation(.smooth, value: viewModel.statusImage)
 	}
 	
 	@ViewBuilder
@@ -136,67 +109,66 @@ struct InstallPreviewView: View {
 	}
 	
 	private func _install() {
-		guard isSharing || app.identifier != Bundle.main.bundleIdentifier! || _installationMethod == 1 else {
+		guard isSharing || app.identifier != Bundle.main.bundleIdentifier! else {
 			UIAlertController.showAlertWithOk(
 				title: .localized("Install"),
 				message: .localized("You cannot update ‘%@‘ with itself, please use an alternative tool to update it.", arguments: Bundle.main.name)
 			)
 			return
 		}
-				
+
+		// 在闭包外提取值，避免在 Task.detached 中跨 actor 边界访问 View 属性
+		let sharing = isSharing
+		let useShareSheet = _useShareSheet
+		let bundleID = app.identifier ?? ""
+		let appName = app.name ?? "App"
+		let appVersion = app.version ?? "1.0"
+
 		Task.detached {
 			do {
 				let handler = await ArchiveHandler(app: app, viewModel: viewModel)
 				try await handler.move()
-				
-				let packageUrl = try await handler.archive()
-				
-				if await !isSharing {
-					if await _installationMethod == 0 {
-						await MainActor.run {
-							installer.packageUrl = packageUrl
-							viewModel.status = .ready
-						}
-						
-						if case .installing = await viewModel.status {
-							let task = await startInstallProgressPolling(
-								bundleID: app.identifier!,
-								viewModel: viewModel
-							)
 
-							await MainActor.run {
-								progressTask = task
-							}
-						}
-					} else if await _installationMethod == 1 {
-						let handler = await InstallationProxy(viewModel: viewModel)
-						try await handler.install(at: packageUrl, suspend: app.identifier == Bundle.main.bundleIdentifier!)
-					}
-				} else {
-					let package = try await handler.moveToArchive(packageUrl, shouldOpen: !_useShareSheet)
-					
-					if await !_useShareSheet {
+				let packageUrl = try await handler.archive()
+
+				if sharing {
+					// 归档/分享：保持原有导出行为
+					let package = try await handler.moveToArchive(packageUrl, shouldOpen: !useShareSheet)
+					if !useShareSheet {
+						await MainActor.run { dismiss() }
+					} else if let package {
 						await MainActor.run {
 							dismiss()
+							UIActivityViewController.show(activityItems: [package])
 						}
-					} else {
-						if let package {
-							await MainActor.run {
-								dismiss()
-								UIActivityViewController.show(activityItems: [package])
-							}
-						}
+					}
+				} else {
+					// 服务端 OTA 分发：上传已签名 IPA → 拿 itms-services 链接 → 系统安装框
+					await MainActor.run {
+						_isUploading = true
+						viewModel.status = .sendingPayload
+					}
+
+					let result = try await OTAUploader.shared.upload(
+						ipaURL: packageUrl,
+						bundleID: bundleID,
+						appName: appName,
+						version: appVersion
+					)
+
+					await MainActor.run {
+						_isUploading = false
+						viewModel.status = .ready
+						OTAUploader.openInstallURL(result.installURL)
 					}
 				}
 			} catch {
-				await progressTask?.cancel()
-				
 				await MainActor.run {
+					_isUploading = false
 					UIAlertController.showAlertWithOk(
 						title: .localized("Install"),
 						message: String(describing: error),
 						action: {
-							HeartbeatManager.shared.start(true)
 							dismiss()
 						}
 					)

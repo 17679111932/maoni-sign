@@ -67,15 +67,12 @@ struct SettingsView: View {
 					NavigationLink(destination: ConfigurationView()) {
 						Label(.localized("Signing Options"), systemImage: "signature")
 					}
-					NavigationLink(destination: ArchiveView()) {
-						Label(.localized("Archive & Compression"), systemImage: "archivebox")
-					}
-					NavigationLink(destination: InstallationView()) {
-						Label(.localized("Installation"), systemImage: "arrow.down.circle")
-					}
-				} footer: {
-					Text(.localized("Configure the apps way of installing, its zip compression levels, and custom modifications to apps."))
+				NavigationLink(destination: ArchiveView()) {
+					Label(.localized("Archive & Compression"), systemImage: "archivebox")
 				}
+			} footer: {
+				Text(.localized("Configure the apps zip compression levels, and custom modifications to apps."))
+			}
                 
 				_directories()
                 
