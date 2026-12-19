@@ -38,32 +38,20 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 
 	public init(from decoder: any Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
-		self.id = try container.decodeIfPresent(String.self, forKey: .id)
-		self.name = try container.decodeIfPresent(String.self, forKey: .name)
+		// Defensive decoding: third-party sources ship malformed fields. A single
+		// bad value (e.g. iconURL: "" or tintColor: " ") must not fail the whole
+		// repository. Every optional field is decoded with `try?`.
+		self.id = try? container.decode(String.self, forKey: .id)
+		self.name = try? container.decode(String.self, forKey: .name)
 
-		self.subtitle = try container.decodeIfPresent(
-			String.self,
-			forKey: .subtitle
-		)
-		self.description = try container.decodeIfPresent(
-			String.self,
-			forKey: .description
-		)
-		self.website = try container.decodeIfPresent(URL.self, forKey: .website)
-		self.iconURL = try container.decodeIfPresent(
-			URL.self,
-			forKey: .iconURL
-		)
-		self.headerURL = try container.decodeIfPresent(
-			URL.self,
-			forKey: .headerURL
-		)
-		self.tintColor =
-			try container.decodeIfPresent(Color.self, forKey: .tintColor)
+		self.subtitle = try? container.decode(String.self, forKey: .subtitle)
+		self.description = try? container.decode(String.self, forKey: .description)
+		self.website = try? container.decode(URL.self, forKey: .website)
+		self.iconURL = try? container.decode(URL.self, forKey: .iconURL)
+		self.headerURL = try? container.decode(URL.self, forKey: .headerURL)
+		self.tintColor = try? container.decode(Color.self, forKey: .tintColor)
 
-		let patreonString = try container.decodeIfPresent(String.self, forKey: .patreonURL)
-		
-		// another case of inconsistent altstore stuff
+		let patreonString = try? container.decode(String.self, forKey: .patreonURL)
 		if
 			let string = patreonString,
 			!string.isEmpty,
@@ -74,12 +62,9 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 			self.patreonURL = nil
 		}
 
-		self.userInfo = try container.decodeIfPresent(
-			UserInfo.self,
-			forKey: .userInfo
-		)
+		self.userInfo = try? container.decode(UserInfo.self, forKey: .userInfo)
 
-		let decodedApps = try container.decodeIfPresent([App].self, forKey: .apps)
+		let decodedApps = try? container.decode([App].self, forKey: .apps)
 		guard
 			let apps = decodedApps,
 			!apps.isEmpty
@@ -95,8 +80,8 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
 		
 		self.apps = apps
 		self.featuredApps =
-			try container.decodeIfPresent([App.ID].self, forKey: .featuredApps) ?? []
-		self.news = try container.decodeIfPresent([News].self, forKey: .news) ?? []
+			(try? container.decode([App.ID].self, forKey: .featuredApps)) ?? []
+		self.news = (try? container.decode([News].self, forKey: .news)) ?? []
 	}
 
 	public enum CodingKeys: String, CodingKey {
@@ -211,90 +196,53 @@ extension ASRepository {
 
 		public init(from decoder: any Decoder) throws {
 			let container = try decoder.container(keyedBy: CodingKeys.self)
-			self.id = try container.decodeIfPresent(String.self, forKey: .id)
-			self.name = try container.decodeIfPresent(String.self, forKey: .name)
+			// Defensive decoding: any malformed field must be skipped, not fail
+			// the entire app (and therefore the whole repository).
+			self.id = try? container.decode(String.self, forKey: .id)
+			self.name = try? container.decode(String.self, forKey: .name)
 
-			self.subtitle = try container.decodeIfPresent(
-				String.self,
-				forKey: .subtitle
-			)
-			self.description = try container.decodeIfPresent(
-				String.self,
-				forKey: .description
-			)
+			self.subtitle = try? container.decode(String.self, forKey: .subtitle)
+			self.description = try? container.decode(String.self, forKey: .description)
 
-			self.developer = try container.decodeIfPresent(String.self, forKey: .developer)
+			self.developer = try? container.decode(String.self, forKey: .developer)
 
-			self.versions = try container.decodeIfPresent(
-				[Version].self,
-				forKey: .versions
-			)
+			self.versions = try? container.decode([Version].self, forKey: .versions)
 
-			self.version = try container.decodeIfPresent(
-				String.self,
-				forKey: .version
-			)
+			self.version = try? container.decode(String.self, forKey: .version)
 
-			self.versionDate = try container.decodeIfPresent(
-				DateParsed.self,
-				forKey: .versionDate
-			)
-			
-			self.date = try container.decodeIfPresent(
-				DateParsed.self,
-				forKey: .date
-			)
+			self.versionDate = try? container.decode(DateParsed.self, forKey: .versionDate)
+			self.date = try? container.decode(DateParsed.self, forKey: .date)
 
-			self.versionDescription = try container.decodeIfPresent(
-				String.self,
-				forKey: .versionDescription
-			)
+			self.versionDescription = try? container.decode(String.self, forKey: .versionDescription)
 
-			self.downloadURL = try container.decodeIfPresent(URL.self, forKey: .downloadURL)
+			self.downloadURL = try? container.decode(URL.self, forKey: .downloadURL)
 
-			self.localizedDescription =
-				try container.decodeIfPresent(
-					String.self,
-					forKey: .localizedDescription
-				)
+			self.localizedDescription = try? container.decode(String.self, forKey: .localizedDescription)
 
-			self.iconURL = try container.decode(URL.self, forKey: .iconURL)
+			// Some sources use an empty iconURL ("") or omit it; tolerate both.
+			self.iconURL = try? container.decode(URL.self, forKey: .iconURL)
 
-			self.tintColor =
-				try container.decodeIfPresent(Color.self, forKey: .tintColor)
+			// Tolerate malformed tintColor (e.g. " " or "") from third-party sources.
+			self.tintColor = try? container.decode(Color.self, forKey: .tintColor)
 
 			self.size =
-				(try? container.decodeIfPresent(Int64.self, forKey: .size))
-					?? (try? container.decodeIfPresent(String.self, forKey: .size))
+				(try? container.decode(Int64.self, forKey: .size))
+					?? (try? container.decode(String.self, forKey: .size))
 					.flatMap { Int64($0) }
 
-			self.category = try container.decodeIfPresent(
-				String.self,
-				forKey: .category
-			)
+			self.category = try? container.decode(String.self, forKey: .category)
 
-			self.beta =
-				(try? container.decodeIfPresent(Bool.self, forKey: .beta)) ?? false
+			self.beta = (try? container.decode(Bool.self, forKey: .beta)) ?? false
 
-			self.permissions = try container.decodeIfPresent(
-				[Permission].self,
-				forKey: .permissions
-			)
-			self.appPermissions = try container.decodeIfPresent(
-				AppPermissions.self,
-				forKey: .appPermissions
-			)
+			self.permissions = try? container.decode([Permission].self, forKey: .permissions)
+			self.appPermissions = try? container.decode(AppPermissions.self, forKey: .appPermissions)
 
-			self.screenshots = try container.decodeIfPresent(
-				Screenshots.self,
-				forKey: .screenshots
-			)
+			self.screenshots = try? container.decode(Screenshots.self, forKey: .screenshots)
 
-			self.screenshotURLs =
-				try container.decodeIfPresent([URL].self, forKey: .screenshotURLs)
-			
+			self.screenshotURLs = try? container.decode([URL].self, forKey: .screenshotURLs)
+
 			if
-				let marketplaceID = try container.decodeIfPresent(String.self, forKey: .marketplaceID),
+				let marketplaceID = try? container.decode(String.self, forKey: .marketplaceID),
 				!marketplaceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 			{
 				throw NSError(
@@ -464,11 +412,8 @@ extension ASRepository {
 			self.id = try container.decode(String.self, forKey: .id)
 			self.title = try container.decode(String.self, forKey: .title)
 			self.caption = try container.decode(String.self, forKey: .caption)
-			self.tintColor = try container.decodeIfPresent(
-				Color.self,
-				forKey: .tintColor
-			)
-			self.imageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL)
+		self.tintColor = try? container.decode(Color.self, forKey: .tintColor)
+		self.imageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL)
 			self.url = try container.decodeIfPresent(URL.self, forKey: .url)
 			self.appID = try container.decodeIfPresent(App.ID.self, forKey: .appID)
 			self.date = try container.decodeIfPresent(DateParsed.self, forKey: .date)

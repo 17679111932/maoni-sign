@@ -7,12 +7,21 @@
 
 import SwiftUI
 import NimbleViews
+import UIKit
 
 // MARK: - View
 struct CertificatesCellView: View {
 	@State var data: Certificate?
 	
 	@ObservedObject var cert: CertificatePair
+	
+	@State private var _isUDIDAlertPresenting = false
+	
+	// UDID from the provisioning profile's ProvisionedDevices list.
+	private var _udid: String? {
+		let devices = data?.ProvisionedDevices ?? []
+		return devices.first(where: { !$0.isEmpty })
+	}
 	
 	// MARK: Body
 	var body: some View {
@@ -27,10 +36,26 @@ struct CertificatesCellView: View {
 				return title
 			}()
 			
-			NBTitleWithSubtitleView(
-				title: title,
-				subtitle: data?.AppIDName ?? .localized("Unknown")
-			)
+			VStack(alignment: .leading, spacing: 2) {
+				Text(title)
+					.font(.headline)
+					.lineLimit(1)
+				
+				if let udid = _udid {
+					Text(udid)
+						.font(.subheadline)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+						.truncationMode(.middle)
+						.onTapGesture { _isUDIDAlertPresenting = true }
+				} else {
+					Text(data?.AppIDName ?? .localized("Unknown"))
+						.font(.subheadline)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+				}
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 			
 			_certInfoPill(data: cert)
 		}
@@ -41,6 +66,15 @@ struct CertificatesCellView: View {
 			withAnimation {
 				data = Storage.shared.getProvisionFileDecoded(for: cert)
 			}
+		}
+		.alert("设备 UDID", isPresented: $_isUDIDAlertPresenting, presenting: _udid) { udid in
+			Button("取消", role: .cancel) { }
+			Button("复制") {
+				UIPasteboard.general.string = udid
+			}
+		} message: { udid in
+			Text(udid)
+				.textSelection(.enabled)
 		}
 	}
 }

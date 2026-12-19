@@ -11,6 +11,12 @@ import NimbleViews
 
 // MARK: - View
 struct LibraryView: View {
+	// Which sections to show. `.all` keeps the original library behavior.
+	enum Mode { case all, signed, imported }
+	var mode: Mode = .all
+
+	init(mode: Mode = .all) { self.mode = mode }
+
 	@StateObject var downloadManager = DownloadManager.shared
 	@StateObject var updateManager = UpdateManager.shared
 	
@@ -70,9 +76,10 @@ struct LibraryView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Library")) {
+		NBNavigationView(mode == .signed ? .localized("Signed") : (mode == .imported ? .localized("Imported") : .localized("Library"))) {
 			NBListAdaptable {
 				if
+					mode != .imported,
 					!_filteredSignedApps.isEmpty,
 					_selectedScope == .all || _selectedScope == .signed
 				{
@@ -94,6 +101,7 @@ struct LibraryView: View {
 				}
 				
 				if
+					mode != .signed,
 					!_filteredImportedApps.isEmpty,
 					_selectedScope == .all || _selectedScope == .imported
 				{
@@ -123,8 +131,8 @@ struct LibraryView: View {
 			.scrollDismissesKeyboard(.interactively)
 			.overlay {
 				if
-					_filteredSignedApps.isEmpty,
-					_filteredImportedApps.isEmpty
+					_filteredSignedApps.isEmpty || mode == .imported,
+					_filteredImportedApps.isEmpty || mode == .signed
 				{
 					if #available(iOS 17, *) {
 						ContentUnavailableView {
@@ -289,11 +297,11 @@ extension LibraryView {
 	private func _getAllApps() -> [AppInfoPresentable] {
 		var allApps: [AppInfoPresentable] = []
 		
-		if _selectedScope == .all || _selectedScope == .signed {
+		if mode != .imported, _selectedScope == .all || _selectedScope == .signed {
 			allApps.append(contentsOf: _filteredSignedApps)
 		}
 		
-		if _selectedScope == .all || _selectedScope == .imported {
+		if mode != .signed, _selectedScope == .all || _selectedScope == .imported {
 			allApps.append(contentsOf: _filteredImportedApps)
 		}
 		
