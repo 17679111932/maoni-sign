@@ -11,6 +11,10 @@ import NimbleViews
 import IDeviceSwift
 import OSLog
 
+extension Notification.Name {
+	static let featherSigningDidFinish = Notification.Name("Feather.signingDidFinish")
+}
+
 // MARK: - View
 struct InstallPreviewView: View {
 	@Environment(\.dismiss) var dismiss
@@ -165,6 +169,21 @@ struct InstallPreviewView: View {
 				}
 				.padding()
 				.compatTransition()
+			} else if !isSharing, _phase != .finished {
+				// Let the user close the sheet while signing continues in background.
+				Button {
+					dismiss()
+				} label: {
+					Text("后台继续")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.padding(.horizontal, 10)
+						.padding(.vertical, 5)
+						.background(Color(uiColor: .tertiarySystemFill))
+						.clipShape(Capsule())
+				}
+				.padding()
+				.compatTransition()
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -233,15 +252,14 @@ struct InstallPreviewView: View {
 						self._phase = .finished
 						self._installURL = result.installURL
 						viewModel.status = .ready
+						// Global 2-second "签名完成" toast (works even if the sheet was closed).
+						NotificationCenter.default.post(name: .featherSigningDidFinish, object: result.installURL)
 					}
 
-					// 先展示“签名完成”片刻，再唤起系统 OTA 安装弹窗
-					try? await Task.sleep(nanoseconds: 900_000_000)
+					// 签名完成后短暂展示完成态，再唤起系统 OTA 安装弹窗
+					try? await Task.sleep(nanoseconds: 600_000_000)
 					await MainActor.run { OTAUploader.openInstallURL(result.installURL) }
-
-					// 系统安装已接管，关闭“准备”sheet，避免它一直挂着
-					try? await Task.sleep(nanoseconds: 1_200_000_000)
-					await MainActor.run { dismiss() }
+					// sheet 不再自动关闭：用户可看完完成态自行关闭，或点"后台继续"提前关
 				}
 			} catch {
 				await MainActor.run {

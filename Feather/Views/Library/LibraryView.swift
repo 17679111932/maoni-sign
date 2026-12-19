@@ -35,8 +35,10 @@ struct LibraryView: View {
 	
 	@State private var _searchText = ""
 	@State private var _selectedScope: Scope = .all
-	
-	
+
+	// Imported tab: 0 = unsigned (original imported apps), 1 = downloading
+	@State private var _importedTab: Int = 0
+
 	@Namespace private var _namespace
 	
 	// horror
@@ -76,10 +78,47 @@ struct LibraryView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(mode == .signed ? .localized("Signed") : (mode == .imported ? .localized("Imported") : .localized("Library"))) {
+		NBNavigationView(
+			mode == .signed ? .localized("Signed") : (mode == .imported ? .localized("Imported") : .localized("Library")),
+			displayMode: .inline
+		) {
 			NBListAdaptable {
+				// Imported mode: segmented switch between Unsigned apps and Downloading list
+				if mode == .imported {
+					Section {
+						Picker("", selection: $_importedTab) {
+							Text("未签名").tag(0)
+							Text("下载中").tag(1)
+						}
+						.pickerStyle(.segmented)
+						.listRowInsets(EdgeInsets())
+					}
+				}
+
+				if mode == .imported, _importedTab == 1 {
+					// Downloading: live list of in-progress downloads
+					Section {
+						if downloadManager.downloads.isEmpty {
+							HStack {
+								Spacer()
+								Text("暂无下载中的 IPA")
+									.font(.subheadline)
+									.foregroundStyle(.secondary)
+									.padding(.vertical, 40)
+								Spacer()
+							}
+						} else {
+							ForEach(downloadManager.downloads) { download in
+								DownloadingCellView(download: download)
+							}
+						}
+					} header: {
+						Text("下载中")
+					}
+				}
+
 				if
-					mode != .imported,
+					mode != .imported || _importedTab == 0,
 					!_filteredSignedApps.isEmpty,
 					_selectedScope == .all || _selectedScope == .signed
 				{
@@ -101,7 +140,7 @@ struct LibraryView: View {
 				}
 				
 				if
-					mode != .signed,
+					mode != .signed && (mode != .imported || _importedTab == 0),
 					!_filteredImportedApps.isEmpty,
 					_selectedScope == .all || _selectedScope == .imported
 				{
@@ -130,21 +169,23 @@ struct LibraryView: View {
 			}
 			.scrollDismissesKeyboard(.interactively)
 			.overlay {
-				if
-					_filteredSignedApps.isEmpty || mode == .imported,
-					_filteredImportedApps.isEmpty || mode == .signed
-				{
+				// Signed mode: no import prompt, just a plain message.
+				if mode == .signed, _filteredSignedApps.isEmpty {
 					if #available(iOS 17, *) {
 						ContentUnavailableView {
-							Label(.localized("No Apps"), systemImage: "questionmark.app.fill")
+							Label("无已签名的应用", systemImage: "questionmark.app.fill")
 						} description: {
-							Text(.localized("Get started by importing your first IPA file."))
-						} actions: {
-							Menu {
-								_importActions()
-							} label: {
-								NBButton(.localized("Import"), style: .text)
-							}
+							Text(" ")
+						}
+					}
+				}
+				// Imported / unsigned tab: show message when no imported apps.
+				if mode == .imported, _importedTab == 0, _filteredImportedApps.isEmpty {
+					if #available(iOS 17, *) {
+						ContentUnavailableView {
+							Label("无未签名的应用", systemImage: "questionmark.app.fill")
+						} description: {
+							Text("通过右上角 + 导入 IPA 文件")
 						}
 					}
 				}

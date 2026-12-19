@@ -11,6 +11,12 @@ import NimbleViews
 
 // MARK: - View
 struct LibraryCellView: View {
+	private static let _signDateFormatter: DateFormatter = {
+		let f = DateFormatter()
+		f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+		return f
+	}()
+
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@Environment(\.editMode) private var editMode
 	@ObservedObject private var updateManager = UpdateManager.shared
@@ -64,13 +70,23 @@ struct LibraryCellView: View {
 			}
 			
 			_appIcon(for: app)
-			
-			NBTitleWithSubtitleView(
-				title: app.name ?? .localized("Unknown"),
-				subtitle: _desc,
-				linelimit: 0
-			)
-			
+
+			VStack(alignment: .leading, spacing: 2) {
+				Text(app.name ?? .localized("Unknown"))
+					.font(.headline)
+					.lineLimit(1)
+				Text(_desc)
+					.font(.subheadline)
+					.foregroundStyle(.secondary)
+					.lineLimit(2)
+				if app.isSigned, let signDate = app.date {
+					Text("签名时间：" + Self._signDateFormatter.string(from: signDate))
+						.font(.caption2)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+				}
+			}
+
 			if !isEditing {
 				_buttonActions(for: app)
 			}
@@ -212,14 +228,9 @@ extension LibraryCellView {
 			if let update = updateManager.update(for: app) {
 				if app.isSigned {
 					Button {
-						_signedUpdateConfirmation = update
-						_isSignedUpdateConfirmationPresented = true
+						selectedInstallAppPresenting = AnyApp(base: app)
 					} label: {
-						FRExpirationPillView(
-							title: .localized("Install"),
-							revoked: certRevoked,
-							expiration: certInfo
-						)
+						_installPill()
 					}
 				} else {
 					Button {
@@ -236,11 +247,7 @@ extension LibraryCellView {
 				Button {
 					selectedInstallAppPresenting = AnyApp(base: app)
 				} label: {
-					FRExpirationPillView(
-						title: .localized("Install"),
-						revoked: certRevoked,
-						expiration: certInfo
-					)
+					_installPill()
 				}
 			} else {
 				Button {
@@ -254,9 +261,22 @@ extension LibraryCellView {
 				}
 			}
 		}
-		.buttonStyle(.borderless)
+	.buttonStyle(.borderless)
 	}
-	
+
+	/// Signed apps show a fixed green "Install" pill (instead of certificate days).
+	@ViewBuilder
+	private func _installPill() -> some View {
+		Text("安装")
+			.lineLimit(0)
+			.font(.headline.bold())
+			.foregroundStyle(.white)
+			.padding(.horizontal, 16)
+			.padding(.vertical, 6)
+			.background(Color.green.opacity(0.9))
+			.clipShape(Capsule())
+	}
+
 	private func _startUpdateDownload(_ update: AppUpdate) {
 		_ = DownloadManager.shared.startDownload(
 			from: update.downloadURL,

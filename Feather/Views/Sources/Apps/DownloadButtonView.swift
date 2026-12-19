@@ -14,6 +14,8 @@ struct DownloadButtonView: View {
 	let sourceURL: URL?
 	let source: ASRepository?
 	let app: ASRepository.App
+	/// Card-style sources list uses a filled orange pill; detail page keeps the default.
+	var cardStyle: Bool = false
 	@ObservedObject private var downloadManager = DownloadManager.shared
 
 	@State private var downloadProgress: Double = 0
@@ -61,10 +63,10 @@ struct DownloadButtonView: View {
 					}
 					.lineLimit(0)
 					.font(.headline.bold())
-					.foregroundStyle(Color.accentColor)
-					.padding(.horizontal, 24)
+					.foregroundStyle(cardStyle ? Color.white : Color.accentColor)
+					.padding(.horizontal, cardStyle ? 22 : 24)
 					.padding(.vertical, 6)
-					.background(Color(uiColor: .quaternarySystemFill))
+					.background(cardStyle ? Color.orange : Color(uiColor: .quaternarySystemFill))
 					.clipShape(Capsule())
 				}
 				.buttonStyle(.borderless)
