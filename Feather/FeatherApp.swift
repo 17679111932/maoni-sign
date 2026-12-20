@@ -20,6 +20,8 @@ struct FeatherApp: App {
 	let storage = Storage.shared
 
 	@State private var _signingDoneVisible = false
+	@State private var _toastMessage: String?
+	@State private var _toastToken = UUID()
 
 	var body: some Scene {
 		WindowGroup {
@@ -32,15 +34,25 @@ struct FeatherApp: App {
 					.transition(.move(edge: .top).combined(with: .opacity))
 			}
 			.overlay(alignment: .top) {
-				if _signingDoneVisible {
-					Label("签名完成", systemImage: "checkmark.circle.fill")
-						.font(.headline)
-						.padding(.horizontal, 20)
-						.padding(.vertical, 12)
-						.background(.regularMaterial, in: Capsule())
-						.padding(.top, 8)
-						.transition(.move(edge: .top).combined(with: .opacity))
+				VStack(spacing: 8) {
+					if _signingDoneVisible {
+						Label("签名完成", systemImage: "checkmark.circle.fill")
+							.font(.headline)
+							.padding(.horizontal, 20)
+							.padding(.vertical, 12)
+							.background(.regularMaterial, in: Capsule())
+							.transition(.move(edge: .top).combined(with: .opacity))
+					}
+					if let message = _toastMessage {
+						Label(message, systemImage: "checkmark.circle.fill")
+							.font(.headline)
+							.padding(.horizontal, 20)
+							.padding(.vertical, 12)
+							.background(.regularMaterial, in: Capsule())
+							.transition(.move(edge: .top).combined(with: .opacity))
+					}
 				}
+				.padding(.top, 8)
 			}
 			.animation(.spring(), value: _signingDoneVisible)
 			.onReceive(NotificationCenter.default.publisher(for: .featherSigningDidFinish)) { _ in
@@ -48,6 +60,17 @@ struct FeatherApp: App {
 				Task { @MainActor in
 					try? await Task.sleep(nanoseconds: 2_000_000_000)
 					_signingDoneVisible = false
+				}
+			}
+			.animation(.spring(), value: _toastMessage)
+			.onReceive(NotificationCenter.default.publisher(for: .featherToast)) { note in
+				let message = note.object as? String ?? "已复制"
+				_toastMessage = message
+				let token = UUID()
+				_toastToken = token
+				Task { @MainActor in
+					try? await Task.sleep(nanoseconds: 1_500_000_000)
+					if _toastToken == token { _toastMessage = nil }
 				}
 			}
 			.animation(.smooth, value: downloadManager.manualDownloads.description)

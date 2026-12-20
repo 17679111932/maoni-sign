@@ -70,6 +70,7 @@ struct CertificatesCellView: View {
 			Button("取消", role: .cancel) { }
 			Button("复制") {
 				UIPasteboard.general.string = udid
+				NotificationCenter.default.post(name: .featherToast, object: "已复制设备 UDID")
 			}
 		} message: { udid in
 			Text(udid)

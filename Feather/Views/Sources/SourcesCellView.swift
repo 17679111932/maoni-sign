@@ -65,6 +65,7 @@ extension SourcesCellView {
 		Button(.localized("Copy"), systemImage: "doc.on.clipboard") {
 			// 复制链接不带 udid 等查询参数，只保留干净的源地址
 			UIPasteboard.general.string = Self._cleanSourceURL(source.sourceURL)
+			NotificationCenter.default.post(name: .featherToast, object: "已复制软件源链接")
 		}
 	}
 

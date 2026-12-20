@@ -13,6 +13,8 @@ import OSLog
 
 extension Notification.Name {
 	static let featherSigningDidFinish = Notification.Name("Feather.signingDidFinish")
+	/// 通用轻提示：object 为要显示的文案（如「已复制」）。
+	static let featherToast = Notification.Name("Feather.toast")
 }
 
 // MARK: - View
