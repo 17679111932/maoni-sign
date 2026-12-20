@@ -131,9 +131,9 @@ class DownloadManager: NSObject, ObservableObject {
 		download.speedBytesPerSecond = 0
 
 		guard let task = download.task else { return }
-		// cancel() 不保证把 resumeData 放进 error.userInfo；cancelByProducingResumeData
+		// cancel() 不保证把 resumeData 放进 error.userInfo；cancel(byProducingResumeData:)
 		// 是系统提供的专用接口，回调里直接给出可用于续传的数据。
-		task.cancelByProducingResumeData { [weak self, weak download] data in
+		task.cancel(byProducingResumeData:) { [weak download] data in
 			guard let download else { return }
 			DispatchQueue.main.async {
 				if let data, !data.isEmpty {
