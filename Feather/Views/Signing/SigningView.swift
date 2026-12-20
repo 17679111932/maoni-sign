@@ -22,6 +22,7 @@ struct SigningView: View {
 	@State private var _isFilePickerPresenting = false
 	@State private var _isImagePickerPresenting = false
 	@State private var _isSigning = false
+	@State private var _signingProgress: Double = 0
 	@State private var _selectedPhoto: PhotosPickerItem? = nil
 	@State var appIcon: UIImage?
 	
@@ -158,6 +159,45 @@ struct SigningView: View {
 			{
 				_temporaryOptions.appName = newName
 			}
+		}
+		.overlay {
+			if _isSigning {
+				_signingProgressView
+					.transition(.opacity)
+			}
+		}
+	}
+
+	/// 签名进度弹窗：居中卡片 + 环形进度 + 图标脉冲动画，签名结束后淡出。
+	@ViewBuilder
+	private var _signingProgressView: some View {
+		ZStack {
+			Color.black.opacity(0.45).ignoresSafeArea()
+			VStack(spacing: 22) {
+				ZStack {
+					Circle()
+						.stroke(Color.accentColor.opacity(0.25), lineWidth: 6)
+						.frame(width: 92, height: 92)
+					Circle()
+						.trim(from: 0, to: max(0.08, _signingProgress))
+						.stroke(Color.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+						.frame(width: 92, height: 92)
+						.rotationEffect(.degrees(-90))
+						.animation(.easeInOut(duration: 0.4), value: _signingProgress)
+					FRAppIconView(app: app, size: 54)
+						.scaleEffect(_signingProgress >= 1 ? 1.06 : 1)
+						.animation(.spring(), value: _signingProgress)
+				}
+				VStack(spacing: 6) {
+					Text("正在签名").font(.headline)
+					Text(_signingProgress >= 1 ? "签名完成" : "正在处理应用，请稍候…")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+			}
+			.padding(28)
+			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+			.padding(.horizontal, 40)
 		}
 	}
 }
@@ -322,7 +362,11 @@ extension SigningView {
 		let generator = UIImpactFeedbackGenerator(style: .light)
 		generator.impactOccurred()
 		_isSigning = true
-		
+		_signingProgress = 0.05
+
+		// 分阶段推进进度，让弹窗动画持续到签名完成（真实签名完成回调会置为 1）
+		_signingTick()
+
 		FR.signPackageFile(
 			app,
 			using: _temporaryOptions,
@@ -330,10 +374,12 @@ extension SigningView {
 			certificate: _selectedCert()
 		) { error in
 			if let error {
+				_signingProgress = 0
+				_isSigning = false
 				let ok = UIAlertAction(title: .localized("Dismiss"), style: .cancel) { _ in
 					dismiss()
 				}
-				
+
 				UIAlertController.showAlert(
 					title: "Error",
 					message: error.localizedDescription,
@@ -346,14 +392,32 @@ extension SigningView {
 				{
 					Storage.shared.deleteApp(for: app)
 				}
-				
-				if _temporaryOptions.post_installAppAfterSigned {
-					DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-						NotificationCenter.default.post(name: Notification.Name("Feather.installApp"), object: nil)
+
+				let shouldInstall = _temporaryOptions.post_installAppAfterSigned
+				_signingProgress = 1
+				// 先让「完成」态展示片刻，再关闭签名页；安装通知在签名页关闭后再发，
+				// 确保 CoreData 已刷新且 LibraryView 已回到前台，避免通知竞态。
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+					_isSigning = false
+					dismiss()
+					if shouldInstall {
+						DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+							NotificationCenter.default.post(name: Notification.Name("Feather.installApp"), object: nil)
+						}
 					}
 				}
-				dismiss()
 			}
+		}
+	}
+
+	/// 进度动画：在未完成时逐步逼近 0.9，避免长时间停在起点。
+	private func _signingTick() {
+		guard _isSigning else { return }
+		if _signingProgress < 0.9 {
+			_signingProgress = min(0.9, _signingProgress + 0.08)
+		}
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+			self._signingTick()
 		}
 	}
 }

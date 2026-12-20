@@ -102,12 +102,12 @@ final class SigningHandler: NSObject {
 			try await _locateMachosAndChangeToSDK26(for: movedAppPath)
 		}
 		
-		// 自动修改越狱依赖：把内置 ElleKit 加入注入列表
+		// 注意：autoModifyJailbreakDeps（自动修改越狱依赖）只做「移除」旧依赖，
+		// 绝不在这里强制注入 ElleKit。对大型应用（微信/小红书等）强制注入越狱
+		// 运行时会导致签名后安装成功但一打开就闪退。是否注入 ElleKit 只由用户
+		// 在「注入设置」里显式开启 experiment_replaceSubstrateWithEllekit 决定。
 		var effectiveOptions = _options
-		if _options.autoModifyJailbreakDeps {
-			effectiveOptions.experiment_replaceSubstrateWithEllekit = true
-		}
-		
+
 		if effectiveOptions.experiment_replaceSubstrateWithEllekit {
 			try await _inject(for: movedAppPath, with: effectiveOptions)
 		} else {
