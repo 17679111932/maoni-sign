@@ -63,7 +63,19 @@ extension SourcesCellView {
 	@ViewBuilder
 	private func _contextActions(for source: AltSource) -> some View {
 		Button(.localized("Copy"), systemImage: "doc.on.clipboard") {
-			UIPasteboard.general.string = source.sourceURL?.absoluteString
+			// 复制链接不带 udid 等查询参数，只保留干净的源地址
+			UIPasteboard.general.string = Self._cleanSourceURL(source.sourceURL)
 		}
+	}
+
+	/// 去掉 URL 上的 query/fragment（例如 ?udid=xxx），保留干净的软件源地址。
+	private static func _cleanSourceURL(_ url: URL?) -> String? {
+		guard let url else { return nil }
+		guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+			return url.absoluteString
+		}
+		components.query = nil
+		components.fragment = nil
+		return components.url?.absoluteString ?? url.absoluteString
 	}
 }

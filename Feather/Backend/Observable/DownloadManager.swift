@@ -16,6 +16,7 @@ class Download: Identifiable, @unchecked Sendable {
 	@Published var totalBytes: Int64 = 0
 	@Published var unpackageProgress: Double = 0.0
 	@Published var speedBytesPerSecond: Double = 0  // live download speed
+	@Published var isPaused: Bool = false
 	var lastSampleBytes: Int64 = 0
 	var lastSampleTime: Date = Date()
 	
@@ -123,28 +124,43 @@ class DownloadManager: NSObject, ObservableObject {
 		return download
 	}
 	
+	/// 暂停下载：取消当前 task 并保留 resumeData，download 仍留在列表中。
+	func pauseDownload(_ download: Download) {
+		guard !download.isPaused else { return }
+		download.isPaused = true
+		download.speedBytesPerSecond = 0
+		// 保留 task 引用，让 didCompleteWithError 能匹配到并保存 resumeData。
+		download.task?.cancel()
+	}
+
 	func resumeDownload(_ download: Download) {
+		download.isPaused = false
+		download.lastSampleBytes = download.bytesDownloaded
+		download.lastSampleTime = Date()
+
 		if let resumeData = download.resumeData {
 			let task = _session.downloadTask(withResumeData: resumeData)
 			download.task = task
 			task.resume()
-			
-			#if !targetEnvironment(macCatalyst)
-			_updateBackgroundAudioState()
-			#endif
+			download.resumeData = nil
 		} else if let url = download.task?.originalRequest?.url {
 			let task = _session.downloadTask(with: url)
 			download.task = task
 			task.resume()
-			
-			#if !targetEnvironment(macCatalyst)
-			_updateBackgroundAudioState()
-			#endif
+		} else {
+			let task = _session.downloadTask(with: download.url)
+			download.task = task
+			task.resume()
 		}
+
+		#if !targetEnvironment(macCatalyst)
+		_updateBackgroundAudioState()
+		#endif
 	}
 	
 	func cancelDownload(_ download: Download) {
 		download.task?.cancel()
+		download.isPaused = false
 		
 		if let index = downloads.firstIndex(where: { $0.id == download.id }) {
 			downloads.remove(at: index)
@@ -253,14 +269,22 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	
 	func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
 		guard
-			let _ = error,
+			let error = error,
 			let downloadTask = task as? URLSessionDownloadTask,
-			let download = getDownloadTask(by: downloadTask)
+			let download = downloads.first(where: { $0.task?.taskIdentifier == downloadTask.taskIdentifier })
 		else {
 			return
 		}
-		
+
 		DispatchQueue.main.async {
+			// 暂停导致的取消：保存 resumeData 供继续下载，不移除任务。
+			if download.isPaused {
+				let nsError = error as NSError
+				if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+					download.resumeData = data
+				}
+				return
+			}
 			if let index = self.getDownloadIndex(by: download.id) {
 				self.downloads.remove(at: index)
 			}

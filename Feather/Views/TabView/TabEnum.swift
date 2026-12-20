@@ -17,20 +17,20 @@ enum TabEnum: String, CaseIterable, Hashable {
 	
 	var title: String {
 		switch self {
-		case .sources:     	return .localized("Sources")
-		case .library: 		return "应用"
+		case .sources:     	return "资源"
+		case .library: 		return "文件"
 		case .signed: 		return "下载"
-		case .settings: 	return .localized("Settings")
+		case .settings: 	return "我的"
 		case .certificates:	return .localized("Certificates")
 		}
 	}
 	
 	var icon: String {
 		switch self {
-		case .sources: 		return "globe.desk"
-		case .library: 		return "square.grid.2x2"
+		case .sources: 		return "shippingbox.fill"
+		case .library: 		return "folder.fill"
 		case .signed: 		return "arrow.down.to.line"
-		case .settings: 	return "gearshape.2"
+		case .settings: 	return "person.crop.circle.fill"
 		case .certificates: return "person.text.rectangle"
 		}
 	}

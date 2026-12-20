@@ -17,24 +17,29 @@ struct SourceListHeaderView: View {
 	var body: some View {
 		VStack(spacing: 12) {
 			if let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-				ZStack(alignment: .topLeading) {
-					RoundedRectangle(cornerRadius: 16, style: .continuous)
-						.fill(Color(uiColor: .secondarySystemBackground))
+				VStack(alignment: .leading, spacing: 8) {
+					Label("公告", systemImage: "megaphone.fill")
+						.font(.subheadline.weight(.semibold))
+						.foregroundStyle(Color.accentColor)
 
-					VStack(alignment: .leading, spacing: 8) {
-						Label("公告", systemImage: "megaphone.fill")
-							.font(.subheadline.weight(.semibold))
-							.foregroundStyle(Color.accentColor)
-
-						Text(message)
-							.font(.caption)
-							.foregroundStyle(.primary)
-							.textSelection(.enabled)
-							.fixedSize(horizontal: false, vertical: true)
-							.frame(maxWidth: .infinity, alignment: .leading)
-					}
-					.padding(14)
+					Text(message)
+						.font(.caption)
+						.foregroundStyle(.primary)
+						.textSelection(.enabled)
+						.fixedSize(horizontal: false, vertical: true)
+						.frame(maxWidth: .infinity, alignment: .leading)
 				}
+				.padding(14)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.background(
+					RoundedRectangle(cornerRadius: 16, style: .continuous)
+						.fill(Color(uiColor: .systemBackground))
+				)
+				.overlay(
+					RoundedRectangle(cornerRadius: 16, style: .continuous)
+						.strokeBorder(Color.gray.opacity(0.18), lineWidth: 0.5)
+				)
+				.shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 1)
 				.padding(.horizontal, 12)
 			}
 

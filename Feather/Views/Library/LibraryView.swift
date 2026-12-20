@@ -19,6 +19,7 @@ struct LibraryView: View {
 
 	@StateObject var downloadManager = DownloadManager.shared
 	@StateObject var updateManager = UpdateManager.shared
+	@StateObject var pluginStore = PluginStore.shared
 	
 	@State private var _selectedInfoAppPresenting: AnyApp?
 	@State private var _selectedSigningAppPresenting: AnyApp?
@@ -36,7 +37,7 @@ struct LibraryView: View {
 	@State private var _searchText = ""
 	@State private var _selectedScope: Scope = .all
 
-	// Imported tab: 0 = unsigned (original imported apps), 1 = downloading
+	// File tab: 0 = unsigned apps, 1 = signed apps, 2 = plugins (.deb/.dylib)
 	@State private var _importedTab: Int = 0
 
 	@Namespace private var _namespace
@@ -55,6 +56,12 @@ struct LibraryView: View {
 	
 	private var _filteredImportedApps: [Imported] {
 		filteredAndSortedApps(from: _importedApps)
+	}
+
+	private var _filteredPlugins: [PluginFile] {
+		_searchText.isEmpty
+			? pluginStore.plugins
+			: pluginStore.plugins.filter { $0.name.localizedCaseInsensitiveContains(_searchText) }
 	}
 	
 	// MARK: Fetch
@@ -79,18 +86,17 @@ struct LibraryView: View {
 	// MARK: Body
 	var body: some View {
 		NBNavigationView(
-			mode == .signed ? "下载" : (mode == .imported ? "应用" : "应用"),
+			mode == .signed ? "下载" : (mode == .imported ? "文件" : "文件"),
 			displayMode: .inline
 		) {
 			NBListAdaptable {
 				_listContent
 			}
-			.searchable(text: $_searchText, placement: .platform())
-			.compatSearchScopes($_selectedScope) {
-				ForEach(Scope.allCases, id: \.displayName) { scope in
-					Text(scope.displayName).tag(scope)
-				}
-			}
+			.modifier(_SearchableWhen(
+				enabled: mode != .signed,
+				text: $_searchText,
+				scope: $_selectedScope
+			))
 			.scrollDismissesKeyboard(.interactively)
 			.overlay {
 				_emptyOverlay
@@ -151,35 +157,26 @@ struct LibraryView: View {
 			#if targetEnvironment(macCatalyst)
 			.fileImporter(
 				isPresented: $_isImportingPresenting,
-				allowedContentTypes: [.ipa, .tipa],
+				allowedContentTypes: [.ipa, .tipa, .deb, .dylib],
 				allowsMultipleSelection: true
 			) { result in
 				guard let urls = try? result.get() else { return }
-				for url in urls {
-					let id = "FeatherManualDownload_\(UUID().uuidString)"
-					let dl = downloadManager.startArchive(from: url, id: id)
-					try? downloadManager.handlePachageFile(url: url, dl: dl)
-				}
+				_handleImported(urls)
 			}
 			#else
 			.sheet(isPresented: $_isImportingPresenting) {
 				FileImporterRepresentableView(
-					allowedContentTypes:  [.ipa, .tipa],
+					allowedContentTypes: [.ipa, .tipa, .deb, .dylib],
 					allowsMultipleSelection: true,
 					onDocumentsPicked: { urls in
 						guard !urls.isEmpty else { return }
-						
-						for url in urls {
-							let id = "FeatherManualDownload_\(UUID().uuidString)"
-							let dl = downloadManager.startArchive(from: url, id: id)
-							try? downloadManager.handlePachageFile(url: url, dl: dl)
-						}
+						_handleImported(urls)
 					}
 				)
 				.ignoresSafeArea()
 			}
 			#endif
-			.alert(.localized("Import from URL"), isPresented: $_isDownloadingPresenting) {
+			.alert("从链接下载", isPresented: $_isDownloadingPresenting) {
 				TextField(.localized("URL"), text: $_alertDownloadString)
 					.textInputAutocapitalization(.never)
 				Button(.localized("Cancel"), role: .cancel) {
@@ -210,41 +207,58 @@ struct LibraryView: View {
 
 // MARK: - Extension: View
 extension LibraryView {
+	/// Route imported files: tweaks (.deb/.dylib) go to the plugin store, IPA/IPA archives use the normal import flow.
+	private func _handleImported(_ urls: [URL]) {
+		let plugins = urls.filter { PluginStore.isPlugin($0) }
+		let packages = urls.filter { !PluginStore.isPlugin($0) }
+
+		if !plugins.isEmpty {
+			pluginStore.add(plugins)
+			_importedTab = 2 // jump to the plugin tab
+		}
+
+		for url in packages {
+			let id = "FeatherManualDownload_\(UUID().uuidString)"
+			let dl = downloadManager.startArchive(from: url, id: id)
+			try? downloadManager.handlePachageFile(url: url, dl: dl)
+		}
+	}
+
 	// List content extracted to keep the body expression simple enough for
 	// the type-checker (avoids "unable to type-check in reasonable time").
 	@ViewBuilder
 	private var _listContent: some View {
-		// 下载 tab: live list of in-progress downloads (moved from old 未签名/下载中 segmented).
-		if mode == .signed {
+		// 下载 tab: live list of in-progress downloads. Empty state is handled by the overlay.
+		if mode == .signed, !downloadManager.downloads.isEmpty {
 			Section {
-				if downloadManager.downloads.isEmpty {
-					HStack {
-						Spacer()
-						Text("暂无下载中的 IPA")
-							.font(.subheadline)
-							.foregroundStyle(.secondary)
-							.padding(.vertical, 40)
-						Spacer()
-					}
-				} else {
-					ForEach(downloadManager.downloads) { download in
-						DownloadingCellView(download: download)
-					}
+				ForEach(downloadManager.downloads) { download in
+					DownloadingCellView(download: download)
 				}
-			} header: {
-				Text("下载中")
 			}
 		}
 
-		// 应用 tab: segmented switch between 未签名 (imported) and 已签名 (signed).
+		// 文件 tab: segmented switch between 未签名 / 已签名 / 插件.
 		if mode == .imported {
 			Section {
 				Picker("", selection: $_importedTab) {
 					Text("未签名").tag(0)
 					Text("已签名").tag(1)
+					Text("插件").tag(2)
 				}
 				.pickerStyle(.segmented)
 				.listRowInsets(EdgeInsets())
+				.frame(maxWidth: 300)
+			}
+		}
+
+		// 插件 tab: imported .deb / .dylib tweak files.
+		if mode == .imported, _importedTab == 2 {
+			Section {
+				ForEach(_filteredPlugins) { plugin in
+					PluginCellView(plugin: plugin, store: pluginStore)
+				}
+			} header: {
+				Text("插件")
 			}
 		}
 
@@ -307,23 +321,33 @@ extension LibraryView {
 				}
 			}
 		}
-		// 未签名 tab: no imported apps.
+		// 文件 tab / 未签名: no imported apps.
 		if mode == .imported, _importedTab == 0, _filteredImportedApps.isEmpty {
 			if #available(iOS 17, *) {
 				ContentUnavailableView {
-					Label("无未签名的应用", systemImage: "questionmark.app.fill")
+					Label("无未签名的文件", systemImage: "questionmark.app.fill")
 				} description: {
 					Text("通过右上角 + 导入 IPA 文件")
 				}
 			}
 		}
-		// 已签名 tab: no signed apps.
+		// 文件 tab / 已签名: no signed apps.
 		if mode == .imported, _importedTab == 1, _filteredSignedApps.isEmpty {
 			if #available(iOS 17, *) {
 				ContentUnavailableView {
-					Label("无已签名的应用", systemImage: "questionmark.app.fill")
+					Label("无已签名的文件", systemImage: "questionmark.app.fill")
 				} description: {
 					Text(" ")
+				}
+			}
+		}
+		// 文件 tab / 插件: no plugins.
+		if mode == .imported, _importedTab == 2, _filteredPlugins.isEmpty {
+			if #available(iOS 17, *) {
+				ContentUnavailableView {
+					Label("暂无插件", systemImage: "puzzlepiece.extension")
+				} description: {
+					Text("通过右上角 + 导入 .deb 或 .dylib 文件")
 				}
 			}
 		}
@@ -331,10 +355,14 @@ extension LibraryView {
 
 	@ViewBuilder
 	private func _importActions() -> some View {
-		Button(.localized("Import from Files"), systemImage: "folder") {
-			_isImportingPresenting = true
+		if mode != .signed {
+			// 文件页保留“从文件导入”
+			Button(.localized("Import from Files"), systemImage: "folder") {
+				_isImportingPresenting = true
+			}
 		}
-		Button(.localized("Import from URL"), systemImage: "globe") {
+		// 下载页只保留“从链接下载”；文件页也提供该入口
+		Button(mode == .signed ? "从链接下载" : .localized("Import from URL"), systemImage: "globe") {
 			_isDownloadingPresenting = true
 		}
 	}
@@ -402,18 +430,41 @@ extension LibraryView {
 	}
 }
 
+// MARK: - Searchable (only on the file tab)
+private struct _SearchableWhen: ViewModifier {
+	let enabled: Bool
+	@Binding var text: String
+	@Binding var scope: LibraryView.Scope
+
+	func body(content: Content) -> some View {
+		if enabled {
+			content
+				.searchable(text: $text, placement: .platform())
+				.compatSearchScopes($scope) {
+					ForEach(LibraryView.Scope.allCases, id: \.displayName) { s in
+						Text(s.displayName).tag(s)
+					}
+				}
+		} else {
+			content
+		}
+	}
+}
+
 // MARK: - Extension: View (Sort)
 extension LibraryView {
 	enum Scope: CaseIterable {
 		case all
 		case signed
 		case imported
-		
+		case plugin
+
 		var displayName: String {
 			switch self {
 			case .all: return .localized("All")
 			case .signed: return .localized("Signed")
 			case .imported: return .localized("Imported")
+			case .plugin: return "插件"
 			}
 		}
 	}

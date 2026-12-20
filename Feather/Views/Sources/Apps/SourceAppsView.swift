@@ -38,16 +38,26 @@ struct SourceAppsView: View {
 	@State var isLoading = true
 	@State var hasLoadedOnce = false
 	@State private var _searchText = ""
-	// Category filter (from app.type) + source details sheet
+	// Category filter (from app.type) + source switcher
 	@State private var _selectedType: String? = nil
-	@State private var _showDetails = false
+	@State private var _selectedSource: AltSource? = nil
+
+	/// All sources available for the title menu switcher.
+	private var _allSources: [AltSource] {
+		let fromVM = Array(viewModel.sources.keys)
+		let base = fromVM.isEmpty ? object : fromVM
+		return base.sorted { ($0.name ?? "") < ($1.name ?? "") }
+	}
+
+	private var _activeSource: AltSource? {
+		_selectedSource ?? (object.count == 1 ? object[0] : nil)
+	}
 
 	private var _navigationTitle: String {
-		if object.count == 1 {
-			object[0].name ?? .localized("Unknown")
-		} else {
-			.localized("%lld Sources", arguments: object.count)
+		if let source = _activeSource {
+			return source.name ?? .localized("Unknown")
 		}
+		return .localized("%lld Sources", arguments: object.count)
 	}
 	
 	var object: [AltSource]
@@ -77,40 +87,34 @@ struct SourceAppsView: View {
 		.navigationBarTitleDisplayMode(.inline)
 		.searchable(text: $_searchText, placement: .platform())
 		.toolbarTitleMenu {
-			if
-				let _sourceContexts,
-				_sourceContexts.count == 1
-			{
-				if let url = _sourceContexts[0].repository.website {
-					Button(.localized("Visit Website"), systemImage: "globe") {
-						UIApplication.open(url)
-					}
-				}
-				
-				if let url = _sourceContexts[0].repository.patreonURL {
-					Button(.localized("Visit Patreon"), systemImage: "dollarsign.circle") {
-						UIApplication.open(url)
+			// 标题下拉改为软件源选择：多个源时可切换当前显示的源
+			ForEach(_allSources) { source in
+				Button {
+					_selectedSource = source
+				} label: {
+					HStack {
+						Text(source.name ?? .localized("Unknown"))
+						Spacer()
+						if _activeSource?.objectID == source.objectID {
+							Image(systemName: "checkmark")
+						}
 					}
 				}
 			}
-			
-			Divider()
-			
-			Button(.localized("Copy"), systemImage: "doc.on.doc") {
-				guard !object.isEmpty else {
-					UIAlertController.showAlertWithOk(
-						title: .localized("Error"),
-						message: .localized("No sources to copy")
-					)
-					return
+			// “全部仓库”选项，恢复合并视图
+			if object.count > 1 {
+				Divider()
+				Button {
+					_selectedSource = nil
+				} label: {
+					HStack {
+						Text(.localized("All Repositories"))
+						Spacer()
+						if _selectedSource == nil {
+							Image(systemName: "checkmark")
+						}
+					}
 				}
-				UIPasteboard.general.string = object.map {
-					$0.sourceURL!.absoluteString
-				}.joined(separator: "\n")
-				UIAlertController.showAlertWithOk(
-					title: .localized("Success"),
-					message: .localized("Sources copied to clipboard")
-				)
 			}
 		}
 		.toolbar {
@@ -124,6 +128,10 @@ struct SourceAppsView: View {
 			}
 		}
 		.onChange(of: _selectedType) { _ in
+			_load()
+		}
+		.onChange(of: _selectedSource?.objectID) { _ in
+			_selectedType = nil
 			_load()
 		}
 		.onAppear {
@@ -148,31 +156,23 @@ struct SourceAppsView: View {
 		}
 	}
 	
-	/// Distinct category values (app.type) present in the loaded sources.
-	private var _availableTypes: [String] {
-		var seen = Set<String>()
-		var result: [String] = []
-		for ctx in _sourceContexts ?? [] {
-			for app in ctx.repository.apps {
-				if let t = app.type, !t.isEmpty, !seen.contains(t) {
-					seen.insert(t)
-					result.append(t)
-				}
-			}
-		}
-		return result.sorted { ($0 as NSString).integerValue < ($1 as NSString).integerValue }
-	}
-
 	private func _load() {
 		isLoading = true
 		
 		Task {
-			let loadedSources = object.compactMap { source -> SourceRepositoryContext? in
+			let sourcesToLoad: [AltSource] = {
+				if let selected = _selectedSource { return [selected] }
+				return object
+			}()
+			let loadedSources = sourcesToLoad.compactMap { source -> SourceRepositoryContext? in
 				guard let baseRepo = viewModel.sources[source] else { return nil }
 				// Apply category filter when one is selected.
 				var repository = baseRepo
-				if let type = _selectedType {
-					repository.apps = repository.apps.filter { $0.type == type }
+				if let category = _selectedType, let types = Self._types(for: category) {
+					repository.apps = repository.apps.filter { app in
+						guard let raw = app.type else { return false }
+						return types.contains(raw)
+					}
 				}
 				return SourceRepositoryContext(sourceURL: source.sourceURL, repository: repository)
 			}
@@ -206,28 +206,41 @@ struct SourceAppsView: View {
 
 // MARK: - Extension: View (Sort)
 extension SourceAppsView {
+	/// Fixed categories matching the source's numeric `type` field.
+	private static let _categories: [(title: String, key: String?)] = [
+		("全部", nil),
+		("默认", "0"),
+		("应用", "1"),
+		("游戏", "2"),
+		("影音", "3"),
+		("工具", "4"),
+		("插件", "5")
+	]
+
+	/// Source `type` values belonging to a fixed category key.
+	static func _types(for key: String) -> Set<String>? {
+		switch key {
+		case "0": return ["0"]
+		case "1": return ["1"]
+		case "2": return ["2"]
+		case "3": return ["3"]
+		case "4": return ["4"]
+		case "5": return ["5"]
+		default: return nil
+		}
+	}
+
 	@ViewBuilder
 	private func _categoryActions() -> some View {
 		Section("分类") {
-			Button {
-				_selectedType = nil
-			} label: {
-				HStack {
-					Text("全部")
-					Spacer()
-					if _selectedType == nil {
-						Image(systemName: "checkmark")
-					}
-				}
-			}
-			ForEach(_availableTypes, id: \.self) { type in
+			ForEach(Self._categories, id: \.title) { category in
 				Button {
-					_selectedType = type
+					_selectedType = category.key
 				} label: {
 					HStack {
-						Text("分类 \(type)")
+						Text(category.title)
 						Spacer()
-						if _selectedType == type {
+						if _selectedType == category.key {
 							Image(systemName: "checkmark")
 						}
 					}
