@@ -109,7 +109,7 @@ extension SigningDylibView {
 				let aDylib = a.lowercased().hasSuffix(".dylib")
 				let bDylib = b.lowercased().hasSuffix(".dylib")
 				if aDylib != bDylib { return aDylib }
-				return _fileName(of: a) < _fileName(of: b)
+				return Self._fileName(of: a) < Self._fileName(of: b)
 			}
 		_hiddenDylibCount = allDylibs.count - _dylibs.count
 	}
