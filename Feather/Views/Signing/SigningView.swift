@@ -196,6 +196,7 @@ struct SigningView: View {
 				}
 			}
 			.padding(28)
+			.frame(width: 280)
 			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
 			.padding(.horizontal, 40)
 		}

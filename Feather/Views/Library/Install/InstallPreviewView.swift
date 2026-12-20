@@ -54,7 +54,7 @@ struct InstallPreviewView: View {
 		switch _phase {
 		case .packaging: return "正在签名并打包…"
 		case .installing: return "正在本机安装…"
-		case .finished:  return "签名完成，正在唤起安装…"
+		case .finished:  return "App已载入完成，请返回桌面查看安装进度"
 		}
 	}
 
@@ -134,11 +134,15 @@ struct InstallPreviewView: View {
 				OTAUploader.openInstallURL(url)
 			case .installing:
 				guard !isSharing else { break }
-				// ServerInstaller 已完成 IPA 流式传输，系统桌面已出现下载进度。
-				// 立刻关掉 App 内弹窗，避免遮住 iOS 的「App已载入完成」提示。
+				// IPA 已完整流式传输给系统安装器，桌面出现下载进度。
+				// 先把进度推满、展示完成文案，再由 onChange(.finished) 延迟关闭弹窗，
+				// 让用户确实看到「App已载入完成，请返回桌面查看安装进度」。
 				_signProgress = 1.0
 				_phase = .finished
-				dismiss()
+				NotificationCenter.default.post(
+					name: .featherToast,
+					object: "App已载入完成，请返回桌面查看安装进度"
+				)
 			case .completed:
 				progressTask?.cancel()
 				progressTask = nil
@@ -169,11 +173,14 @@ struct InstallPreviewView: View {
 			guard !isSharing, _phase == .installing else { return }
 			_signProgress = 0.45 + min(1, max(0, value)) * 0.55
 		}
-		// 打包阶段平滑推进到 0.45；安装阶段由系统安装进度驱动
+		// 打包阶段平滑推进到 0.45；本机安装阶段继续平滑推进到 0.95，
+		// 等 IPA 真正传给系统安装器后再由 .installing 状态跳满到 1.0。
 		.onReceive(Timer.publish(every: 0.08, on: .main, in: .common).autoconnect()) { _ in
 			guard !isSharing else { return }
 			if _phase == .packaging, _signProgress < 0.45 {
 				_signProgress = min(0.45, _signProgress + 0.01)
+			} else if _phase == .installing, _signProgress < 0.95 {
+				_signProgress = min(0.95, _signProgress + 0.006)
 			}
 		}
 		.onAppear(perform: _install)
@@ -186,11 +193,14 @@ struct InstallPreviewView: View {
 		
 		.onChange(of: _phase) { newPhase in
 			guard !isSharing, newPhase == .finished else { return }
-			// 完成后 2 秒自动关闭弹窗，避免卡住页面；用户也可随时点关闭/遮罩
+			// 完成后停留一小段时间展示 100% 与提示，再关闭弹窗。
+			// 此时 IPA 已完整交给系统安装器，一并释放本地服务保活，
+			// 避免 .completed 不再触发时 ServerInstaller.active 长期持有。
 			autoDismissTask?.cancel()
 			autoDismissTask = Task { @MainActor in
-				try? await Task.sleep(nanoseconds: 2_000_000_000)
+				try? await Task.sleep(nanoseconds: 2_200_000_000)
 				guard !Task.isCancelled else { return }
+				installer.releaseKeepAlive()
 				dismiss()
 			}
 		}
