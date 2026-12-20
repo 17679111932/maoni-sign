@@ -103,7 +103,8 @@ def main():
     for path in changed:
         full = os.path.join(root, path)
         if not os.path.isfile(full):
-            print("Skip (deleted?): " + path)
+            print("Delete: " + path)
+            tree_entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
             continue
         content = open(full, "rb").read()
         blob = api("POST", "/repos/%s/git/blobs" % REPO, {
