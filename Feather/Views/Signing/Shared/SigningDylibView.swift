@@ -28,6 +28,7 @@ struct SigningDylibView: View {
 					} else {
 						SigningToggleCellView(
 							title: dylib,
+							displayTitle: Self._fileName(of: dylib),
 							options: $options,
 							arrayKeyPath: \.disInjectionFiles
 						)
@@ -55,7 +56,7 @@ struct SigningDylibView: View {
 		HStack(spacing: 10) {
 			Image(systemName: "puzzlepiece.extension")
 				.foregroundStyle(.secondary)
-			Text(title)
+			Text(Self._fileName(of: title))
 				.lineLimit(1)
 			Spacer(minLength: 4)
 			Button {
@@ -78,6 +79,11 @@ struct SigningDylibView: View {
 
 // MARK: - Extension: View
 extension SigningDylibView {
+	/// 取路径最后一段作为显示名（如 @executable_path/xnsp.dylib -> xnsp.dylib）
+	private static func _fileName(of path: String) -> String {
+		(path as NSString).lastPathComponent
+	}
+
 	private func _loadDylibs() {
 		guard let path = Storage.shared.getAppDirectory(for: app) else { return }
 		

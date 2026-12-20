@@ -10,11 +10,13 @@ import SwiftUI
 
 struct SigningToggleCellView<T>: View {
 	let title: String
+	/// 仅用于显示；增删逻辑仍使用完整的 title（路径）
+	var displayTitle: String? = nil
 	@Binding var options: T?
 	let arrayKeyPath: WritableKeyPath<T, [String]>
 	
 	var body: some View {
-		Toggle(title, isOn: Binding(
+		Toggle(displayTitle ?? title, isOn: Binding(
 			get: {
 				guard let options = options else { return false }
 				return !options[keyPath: arrayKeyPath].contains(title)
