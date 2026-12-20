@@ -48,6 +48,7 @@ struct SigningView: View {
 		NBNavigationView("", displayMode: .inline) {
 			Form {
 				_customizationOptions(for: app)
+				_pluginSection(for: app)
 				_cert()
 				_customizationProperties(for: app)
 				
@@ -80,10 +81,18 @@ struct SigningView: View {
 			.toolbar {
 				NBToolbarButton(role: .dismiss)
 				ToolbarItem(placement: .principal) {
+					HStack(spacing: 8) {
+						FRAppIconView(app: app, size: 26)
+						Text(app.name ?? .localized("Unknown"))
+							.font(.headline)
+							.lineLimit(1)
+					}
+				}
+				ToolbarItem(placement: .topBarTrailing) {
 					Image("Glyph")
 						.resizable()
 						.scaledToFit()
-						.frame(height: 38)
+						.frame(height: 30)
 				}
 				NBToolbarButton(
 					.localized("Reset"),
@@ -191,7 +200,7 @@ extension SigningView {
 	
 	@ViewBuilder
 	private func _cert() -> some View {
-		NBSection(.localized("Signing")) {
+		NBSection("选择证书") {
 			if let cert = _selectedCert() {
 				NavigationLink {
 					CertificatesView(selectedCert: $_temporaryCertificate)
@@ -208,44 +217,65 @@ extension SigningView {
 		}
 	}
 	
+	/// 移除插件 / 注入插件，放到一级入口（原「自定义」同级）单独成模块。
+	@ViewBuilder
+	private func _pluginSection(for app: AppInfoPresentable) -> some View {
+		NBSection("插件") {
+			NavigationLink("移除插件") {
+				SigningDylibView(
+					app: app,
+					options: $_temporaryOptions.optional(),
+					useDeleteIcon: true
+				)
+			}
+			NavigationLink("注入插件") {
+				SigningTweaksView(options: $_temporaryOptions)
+			}
+		}
+	}
+	
 	@ViewBuilder
 	private func _customizationProperties(for app: AppInfoPresentable) -> some View {
 		NBSection(.localized("Advanced")) {
-			DisclosureGroup(.localized("Modify")) {
-				NavigationLink(.localized("Existing Dylibs")) {
-					SigningDylibView(
-						app: app,
-						options: $_temporaryOptions.optional()
-					)
-				}
-				
-				NavigationLink(.localized("Frameworks & PlugIns")) {
-					SigningFrameworksView(
-						app: app,
-						options: $_temporaryOptions.optional()
-					)
-				}
-			
-				NavigationLink(.localized("Entitlements") + " (BETA)") {
-					SigningEntitlementsView(
-						bindingValue: $_temporaryOptions.appEntitlementsFile
-					)
-				}
-				
-				NavigationLink(.localized("Tweaks")) {
-					SigningTweaksView(
-						options: $_temporaryOptions
-					)
-				}
+			// 「属性」改为原地展开的「签名设置」，列出常用签名选项
+			DisclosureGroup("签名设置") {
+				_signingSettings()
 			}
-			
-			NavigationLink(.localized("Properties")) {
-				Form { SigningOptionsView(
-					options: $_temporaryOptions,
-					temporaryOptions: _optionsManager.options
-				)}
-				.navigationTitle(.localized("Properties"))
-			}
+		}
+	}
+	
+	/// 签名设置里的具体开关，每项都对应真实的签名行为。
+	@ViewBuilder
+	private func _signingSettings() -> some View {
+		_settingToggle("仅修改，不重新签名", systemImage: "pencil.circle", isOn: Binding(
+			get: { _temporaryOptions.signingOption == .onlyModify },
+			set: { _temporaryOptions.signingOption = $0 ? .onlyModify : .default }
+		))
+		_settingToggle("自动移除越狱依赖", systemImage: "trash.slash", isOn: $_temporaryOptions.autoRemoveJailbreakDeps)
+		_settingToggle("自动注入越狱依赖", systemImage: "syringe", isOn: $_temporaryOptions.autoInjectJailbreakDeps)
+		
+		SigningOptionsView.picker(
+			"修改版本限制（最低版本要求）",
+			systemImage: "ruler",
+			selection: $_temporaryOptions.minimumAppRequirement,
+			values: Options.MinimumAppRequirement.allCases
+		)
+		
+		_settingToggle("开启文件访问（文件共享）", systemImage: "folder.badge.person.crop", isOn: $_temporaryOptions.fileSharing)
+		_settingToggle("移除应用跳转（URL Scheme）", systemImage: "ellipsis.curlybraces", isOn: $_temporaryOptions.removeURLScheme)
+		_settingToggle("移除描述文件", systemImage: "doc.badge.gearshape", isOn: $_temporaryOptions.removeProvisioning)
+		_settingToggle("修复白图标", systemImage: "app.dashed", isOn: $_temporaryOptions.fixWhiteIcon)
+		_settingToggle("签名后立即安装", systemImage: "arrow.down.circle", isOn: $_temporaryOptions.post_installAppAfterSigned)
+		_settingToggle("签名后删除", systemImage: "trash", isOn: $_temporaryOptions.post_deleteAppAfterSigned)
+		_settingToggle("启用液态玻璃", systemImage: "26.circle", isOn: $_temporaryOptions.experiment_supportLiquidGlass)
+			.disabled(_temporaryOptions.experiment_disableLiquidGlass)
+		_settingToggle("iPad 全屏", systemImage: "ipad.landscape", isOn: $_temporaryOptions.ipadFullscreen)
+	}
+	
+	@ViewBuilder
+	private func _settingToggle(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+		Toggle(isOn: isOn) {
+			Label(title, systemImage: systemImage)
 		}
 	}
 	

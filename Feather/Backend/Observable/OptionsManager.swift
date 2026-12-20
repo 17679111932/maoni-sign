@@ -119,7 +119,13 @@ struct Options: Codable, Equatable {
 	var injectIntoExtensions: Bool
 	/// If app should merge entitlements with the binary.
 	var mergeEntitlements: Bool
-
+	/// Auto remove known jailbreak dependencies (CydiaSubstrate/Substitute/ElleKit ...).
+	var autoRemoveJailbreakDeps: Bool
+	/// Auto inject bundled jailbreak dependency (ellekit.deb).
+	var autoInjectJailbreakDeps: Bool
+	/// Repair white/missing app icon by rebuilding CFBundleIcons from real files.
+	var fixWhiteIcon: Bool
+	
 	// MARK: Experiments
 	
 	/// Modifies app to support liquid glass
@@ -166,6 +172,9 @@ struct Options: Codable, Equatable {
 		changeLanguageFilesForCustomDisplayName: false,
 		injectIntoExtensions: false,
 		mergeEntitlements: false,
+		autoRemoveJailbreakDeps: false,
+		autoInjectJailbreakDeps: false,
+		fixWhiteIcon: false,
 		
 		// MARK: Experiments
 		

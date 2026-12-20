@@ -87,7 +87,7 @@ struct SourceAppsCellView: View {
 		)
 		.shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 1)
 		.padding(.horizontal, 12)
-		.padding(.vertical, 0)
+		.padding(.vertical, 6)
 	}
 
 	static func appMeta(app: ASRepository.App, source: ASRepository) -> String {

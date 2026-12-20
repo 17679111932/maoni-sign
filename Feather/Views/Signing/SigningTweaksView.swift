@@ -16,8 +16,8 @@ struct SigningTweaksView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBList(.localized("Tweaks")) {
-			NBSection(.localized("Injection")) {
+		NBList("插件") {
+			NBSection("注入设置") {
 				SigningOptionsView.picker(
 					.localized("Injection Path"),
 					systemImage: "doc.badge.gearshape",

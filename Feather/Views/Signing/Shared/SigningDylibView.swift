@@ -16,16 +16,22 @@ struct SigningDylibView: View {
 	
 	var app: AppInfoPresentable
 	@Binding var options: Options?
+	/// 为「移除插件」入口使用删除图标替代开关
+	var useDeleteIcon: Bool = false
 	
 	var body: some View {
-		NBList(.localized("Dylibs"), type: .list) {
+		NBList(useDeleteIcon ? "移除插件" : .localized("Dylibs"), type: .list) {
 			Section {
 				ForEach(_dylibs, id: \.self) { dylib in
-					SigningToggleCellView(
-						title: dylib,
-						options: $options,
-						arrayKeyPath: \.disInjectionFiles
-					)
+					if useDeleteIcon {
+						_deleteRow(title: dylib)
+					} else {
+						SigningToggleCellView(
+							title: dylib,
+							options: $options,
+							arrayKeyPath: \.disInjectionFiles
+						)
+					}
 				}
 			}
 			.disabled(options == nil)
@@ -37,6 +43,36 @@ struct SigningDylibView: View {
 			}
 		}
 		.onAppear(perform: _loadDylibs)
+	}
+	
+	@ViewBuilder
+	private func _deleteRow(title: String) -> some View {
+		let isRemoved: Bool = {
+			guard let options else { return false }
+			// disInjectionFiles 中包含该路径时表示「已移除注入」
+			return options.disInjectionFiles.contains(title)
+		}()
+		HStack(spacing: 10) {
+			Image(systemName: "puzzlepiece.extension")
+				.foregroundStyle(.secondary)
+			Text(title)
+				.lineLimit(1)
+			Spacer(minLength: 4)
+			Button {
+				guard var opts = options else { return }
+				if let idx = opts.disInjectionFiles.firstIndex(of: title) {
+					opts.disInjectionFiles.remove(at: idx)
+				} else {
+					opts.disInjectionFiles.append(title)
+				}
+				options = opts
+			} label: {
+				Image(systemName: isRemoved ? "trash.circle.fill" : "trash.circle")
+					.foregroundStyle(isRemoved ? Color.red : Color.secondary)
+					.imageScale(.large)
+			}
+			.buttonStyle(.borderless)
+		}
 	}
 }
 

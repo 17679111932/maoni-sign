@@ -81,6 +81,16 @@ final class SigningHandler: NSObject {
 			try await _modifyLocalesForName(name, for: movedAppPath)
 		}
 		
+		// 修复白图标：当自定义图标或原图标缺失导致桌面显示空白时，重建图标索引
+		if _options.fixWhiteIcon {
+			try await _fixWhiteIcon(for: movedAppPath)
+		}
+		
+		// 自动移除越狱依赖：删除已知的越狱注入框架/dylib
+		if _options.autoRemoveJailbreakDeps {
+			try await _removeJailbreakDependencies(for: movedAppPath)
+		}
+		
 		if !_options.removeFiles.isEmpty {
 			try await _removeFiles(for: movedAppPath, from: _options.removeFiles)
 		}
@@ -92,11 +102,17 @@ final class SigningHandler: NSObject {
 			try await _locateMachosAndChangeToSDK26(for: movedAppPath)
 		}
 		
-		if _options.experiment_replaceSubstrateWithEllekit {
-			try await _inject(for: movedAppPath, with: _options)
+		// 自动注入越狱依赖（ellekit）：把内置 deb 加入注入列表
+		var effectiveOptions = _options
+		if _options.autoInjectJailbreakDeps {
+			effectiveOptions.experiment_replaceSubstrateWithEllekit = true
+		}
+		
+		if effectiveOptions.experiment_replaceSubstrateWithEllekit {
+			try await _inject(for: movedAppPath, with: effectiveOptions)
 		} else {
-			if !_options.injectionFiles.isEmpty {
-				try await _inject(for: movedAppPath, with: _options)
+			if !effectiveOptions.injectionFiles.isEmpty {
+				try await _inject(for: movedAppPath, with: effectiveOptions)
 			}
 		}
 		
@@ -392,6 +408,65 @@ extension SigningHandler {
 		for url in filesToRemove {
 			try _fileManager.removeFileIfNeeded(at: url)
 		}
+	}
+	
+	/// 移除常见的越狱注入依赖（CydiaSubstrate / Substitute / ElleKit 等），
+	/// 同时把它们的可执行加载路径加入 disInjectionFiles，避免残留 load command 导致启动崩溃。
+	private func _removeJailbreakDependencies(for app: URL) async throws {
+		let keywords = ["CydiaSubstrate", "Substitute", "ElleKit", "PreferenceLoader", "AppList", "Cephei", "libsubstrate", "libellekit", "MobileSubstrate"]
+		let matched = _enumerateFiles(at: app) { path in
+			let name = (path as NSString).lastPathComponent.lowercased()
+			return keywords.contains { name.contains($0.lowercased()) }
+		}
+		
+		guard !matched.isEmpty else { return }
+		
+		var loadPaths: [String] = []
+		for url in matched {
+			let name = url.lastPathComponent
+			let relative = url.path.replacingOccurrences(of: app.path + "/", with: "")
+			loadPaths.append(contentsOf: [
+				"@rpath/\(relative)",
+				"@executable_path/\(relative)",
+				"@executable_path/Frameworks/\(name)",
+				"@rpath/\(name)",
+				"@rpath/\(name).framework/\(name)",
+				"/Library/Frameworks/\(name)"
+			])
+			try? _fileManager.removeFileIfNeeded(at: url)
+		}
+		
+		var combined = _options.disInjectionFiles
+		combined.append(contentsOf: loadPaths)
+		_options.disInjectionFiles = Array(Set(combined))
+	}
+	
+	/// 修复白图标：按 bundle 中真实存在的 png 重建 CFBundleIcons，
+	/// 并移除可能指向 asset catalog 空项的 CFBundleIconName。
+	private func _fixWhiteIcon(for app: URL) async throws {
+		let plistURL = app.appendingPathComponent("Info.plist")
+		guard
+			_fileManager.fileExists(atPath: plistURL.path),
+			let info = NSDictionary(contentsOf: plistURL)?.mutableCopy() as? NSMutableDictionary
+		else { return }
+		
+		let candidates = (try? _fileManager.contentsOfDirectory(atPath: app.path)) ?? []
+		let iconFiles = candidates
+			.filter { name in
+				let lower = name.lowercased()
+				return lower.hasSuffix(".png") && lower.contains("icon") && !lower.contains("unknown")
+			}
+			.sorted()
+			.map { String($0.dropLast(4)) } // 去掉 .png，让系统自动匹配 @2x/@3x
+		
+		guard !iconFiles.isEmpty else { return }
+		
+		info.removeObject(forKey: "CFBundleIconName")
+		let primary: [String: Any] = ["CFBundleIconFiles": iconFiles]
+		info.setObject(["CFBundlePrimaryIcon": primary], forKey: "CFBundleIcons" as NSCopying)
+		info.setObject(["CFBundlePrimaryIcon": primary], forKey: "CFBundleIcons~ipad" as NSCopying)
+		
+		try info.write(to: plistURL)
 	}
 	
 	private func _inject(for app: URL, with options: Options) async throws {
