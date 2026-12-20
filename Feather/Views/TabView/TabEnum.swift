@@ -38,7 +38,7 @@ enum TabEnum: String, CaseIterable, Hashable {
 	@ViewBuilder
 	static func view(for tab: TabEnum) -> some View {
 		switch tab {
-		case .sources: SourcesView()
+		case .sources: DefaultSourceTabView()
 		case .library: LibraryView(mode: .imported)
 		case .signed: LibraryView(mode: .signed)
 		case .settings: SettingsView()

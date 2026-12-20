@@ -37,11 +37,25 @@ struct CertificatesView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBGrid {
+		List {
 			ForEach(Array(_certificates.enumerated()), id: \.element.uuid) { index, cert in
 				_cellButton(for: cert, at: index)
+					.listRowSeparator(.hidden)
+					.listRowInsets(EdgeInsets())
+					.listRowBackground(Color.clear)
+					.swipeActions(edge: .leading, allowsFullSwipe: true) {
+						if cert.isDefault != true {
+							Button(role: .destructive) {
+								Storage.shared.deleteCertificate(for: cert)
+							} label: {
+								Label(.localized("Delete"), systemImage: "trash")
+							}
+						}
+					}
 			}
 		}
+		.listStyle(.plain)
+		.scrollContentBackground(.hidden)
 		.navigationTitle(.localized("Certificates"))
 		.overlay {
 			if _certificates.isEmpty {

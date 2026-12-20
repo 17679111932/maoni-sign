@@ -119,10 +119,8 @@ struct Options: Codable, Equatable {
 	var injectIntoExtensions: Bool
 	/// If app should merge entitlements with the binary.
 	var mergeEntitlements: Bool
-	/// Auto remove known jailbreak dependencies (CydiaSubstrate/Substitute/ElleKit ...).
-	var autoRemoveJailbreakDeps: Bool
-	/// Auto inject bundled jailbreak dependency (ellekit.deb).
-	var autoInjectJailbreakDeps: Bool
+	/// 自动修改越狱依赖：移除已知越狱注入框架，并替换为内置的 ElleKit。
+	var autoModifyJailbreakDeps: Bool
 	/// Repair white/missing app icon by rebuilding CFBundleIcons from real files.
 	var fixWhiteIcon: Bool
 	
@@ -162,18 +160,17 @@ struct Options: Codable, Equatable {
 		injectionFiles: [],
 		disInjectionFiles: [],
 		removeFiles: [],
-		fileSharing: false,
+		fileSharing: true,
 		itunesFileSharing: false,
 		proMotion: false,
 		gameMode: false,
-		ipadFullscreen: false,
-		removeURLScheme: false,
-		removeProvisioning: false,
+		ipadFullscreen: true,
+		removeURLScheme: true,
+		removeProvisioning: true,
 		changeLanguageFilesForCustomDisplayName: false,
 		injectIntoExtensions: false,
 		mergeEntitlements: false,
-		autoRemoveJailbreakDeps: false,
-		autoInjectJailbreakDeps: false,
+		autoModifyJailbreakDeps: true,
 		fixWhiteIcon: false,
 		
 		// MARK: Experiments

@@ -274,8 +274,7 @@ extension SigningView {
 			get: { _temporaryOptions.signingOption == .onlyModify },
 			set: { _temporaryOptions.signingOption = $0 ? .onlyModify : .default }
 		))
-		_settingToggle("自动移除越狱依赖", isOn: $_temporaryOptions.autoRemoveJailbreakDeps)
-		_settingToggle("自动注入越狱依赖", isOn: $_temporaryOptions.autoInjectJailbreakDeps)
+		_settingToggle("自动修改越狱依赖", isOn: $_temporaryOptions.autoModifyJailbreakDeps)
 		_settingToggle("开启文件访问", isOn: $_temporaryOptions.fileSharing)
 		_settingToggle("移除应用跳转", isOn: $_temporaryOptions.removeURLScheme)
 		_settingToggle("移除描述文件", isOn: $_temporaryOptions.removeProvisioning)

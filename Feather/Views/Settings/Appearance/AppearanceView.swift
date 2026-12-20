@@ -40,7 +40,7 @@ struct AppearanceView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBList(.localized("Appearance")) {
+		NBList("主题") {
 			Section {
 				Picker(.localized("Appearance"), selection: $_userIntefacerStyle) {
 					ForEach(UIUserInterfaceStyle.allCases.sorted(by: { $0.rawValue < $1.rawValue }), id: \.rawValue) { style in

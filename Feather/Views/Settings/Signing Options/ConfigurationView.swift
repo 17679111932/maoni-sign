@@ -7,16 +7,19 @@
 
 import SwiftUI
 import NimbleViews
+import Zip
 
 // MARK: - View
 struct ConfigurationView: View {
 	@StateObject private var _optionsManager = OptionsManager.shared
+	@AppStorage("Feather.compressionLevel") private var _compressionLevel: Int = ZipCompression.DefaultCompression.rawValue
+	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
 	@State var isRandomAlertPresenting = false
 	@State var randomString = ""
 	
 	// MARK: Body
 	var body: some View {
-		NBList(.localized("Signing Options")) {
+		NBList("默认签名配置") {
 			Section {
 				NavigationLink(destination: ConfigurationDictView(
 					title: .localized("Display Names"),
@@ -36,6 +39,16 @@ struct ConfigurationView: View {
 				Text(.localized("This allows you to set rules for automatically replacing the Bundle ID/Display Name when signing an app."))
 			}
 			SigningOptionsView(options: $_optionsManager.options)
+
+			// 归档与压缩内容并入默认签名配置，展示方式与签名设置一致
+			DisclosureGroup("归档与压缩") {
+				Picker(.localized("Compression Level"), systemImage: "archivebox", selection: $_compressionLevel) {
+					ForEach(ZipCompression.allCases, id: \.rawValue) { level in
+						Text(level.label).tag(level)
+					}
+				}
+				Toggle(.localized("Show Sheet when Exporting"), systemImage: "square.and.arrow.up", isOn: $_useShareSheet)
+			}
 		}
 		.toolbar {
 			NBToolbarMenu(

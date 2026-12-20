@@ -38,7 +38,7 @@ struct SettingsView: View {
     
 	// MARK: Body
 	var body: some View {
-		NBNavigationView("我的") {
+		NBNavigationView("我的", displayMode: .inline) {
 		Form {
 				NBSection(.localized("Certificates")) {
 
@@ -59,24 +59,24 @@ struct SettingsView: View {
 
 			Section {
 					NavigationLink(destination: AppearanceView()) {
-						Label(.localized("Appearance"), systemImage: "paintbrush")
+						Label("主题", systemImage: "paintbrush")
 					}
 				}
 
 				NBSection(.localized("Features")) {
 					NavigationLink(destination: ConfigurationView()) {
-						Label(.localized("Signing Options"), systemImage: "signature")
+						Label("默认签名配置", systemImage: "signature")
 					}
-				NavigationLink(destination: ArchiveView()) {
-					Label(.localized("Archive & Compression"), systemImage: "archivebox")
 				}
-			} footer: {
-				Text(.localized("Configure the apps zip compression levels, and custom modifications to apps."))
-			}
 
 			Section {
 				NavigationLink(destination: CacheDetailView()) {
-					Label("清理缓存", systemImage: "trash.circle")
+					HStack(spacing: 12) {
+						Label("清理缓存", systemImage: "trash.circle")
+						Spacer(minLength: 8)
+						Text(CacheDetailView._totalCacheSizeText())
+							.foregroundStyle(.secondary)
+					}
 				}
 			}
 
@@ -87,7 +87,13 @@ struct SettingsView: View {
 				} footer: {
 					Text(.localized("Reset the applications sources, certificates, apps, and general contents."))
 				}
+
+			Section {
+				NavigationLink(destination: PrivacyPolicyView()) {
+					Label("隐私政策", systemImage: "hand.raised")
+				}
 			}
+		}
 		}
 	}
 }

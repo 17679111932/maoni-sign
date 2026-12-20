@@ -20,6 +20,7 @@ struct DownloadingCellView: View {
 	@State private var totalBytes: Int64 = 0
 	@State private var speed: Double = 0
 	@State private var isPaused: Bool = false
+	@State private var isAutoRetrying: Bool = false
 
 	private var overall: Double {
 		download.onlyArchiving ? unpackageProgress : (0.3 * unpackageProgress) + (0.7 * progress)
@@ -28,6 +29,7 @@ struct DownloadingCellView: View {
 	private var isActive: Bool { !isPaused && overall < 1 }
 
 	private var statusText: String {
+		if isAutoRetrying { return "网络重连中…" }
 		if isPaused { return "已暂停" }
 		if overall >= 1 { return "完成" }
 		if download.onlyArchiving { return "处理中" }
@@ -106,6 +108,7 @@ struct DownloadingCellView: View {
 		.onReceive(download.$totalBytes) { totalBytes = $0 }
 		.onReceive(download.$speedBytesPerSecond) { speed = $0 }
 		.onReceive(download.$isPaused) { isPaused = $0 }
+		.onReceive(download.$isAutoRetrying) { isAutoRetrying = $0 }
 	}
 
 	private static func formatSpeed(_ bytesPerSecond: Double) -> String {

@@ -86,8 +86,8 @@ final class SigningHandler: NSObject {
 			try await _fixWhiteIcon(for: movedAppPath)
 		}
 		
-		// 自动移除越狱依赖：删除已知的越狱注入框架/dylib
-		if _options.autoRemoveJailbreakDeps {
+		// 自动修改越狱依赖：删除已知的越狱注入框架/dylib
+		if _options.autoModifyJailbreakDeps {
 			try await _removeJailbreakDependencies(for: movedAppPath)
 		}
 		
@@ -102,9 +102,9 @@ final class SigningHandler: NSObject {
 			try await _locateMachosAndChangeToSDK26(for: movedAppPath)
 		}
 		
-		// 自动注入越狱依赖（ellekit）：把内置 deb 加入注入列表
+		// 自动修改越狱依赖：把内置 ElleKit 加入注入列表
 		var effectiveOptions = _options
-		if _options.autoInjectJailbreakDeps {
+		if _options.autoModifyJailbreakDeps {
 			effectiveOptions.experiment_replaceSubstrateWithEllekit = true
 		}
 		

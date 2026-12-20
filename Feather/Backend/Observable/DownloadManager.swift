@@ -28,6 +28,9 @@ class Download: Identifiable, @unchecked Sendable {
 	
 	var task: URLSessionDownloadTask?
 	var resumeData: Data?
+	// 网络切换等可恢复失败时自动重试：保留任务并尝试续传
+	@Published var isAutoRetrying: Bool = false
+	var retryCount: Int = 0
 	
 	let id: String
 	let url: URL
@@ -128,6 +131,7 @@ class DownloadManager: NSObject, ObservableObject {
 	func pauseDownload(_ download: Download) {
 		guard !download.isPaused else { return }
 		download.isPaused = true
+		download.isAutoRetrying = false
 		download.speedBytesPerSecond = 0
 
 		guard let task = download.task else { return }
@@ -145,6 +149,8 @@ class DownloadManager: NSObject, ObservableObject {
 
 	func resumeDownload(_ download: Download) {
 		download.isPaused = false
+		download.isAutoRetrying = false
+		download.speedBytesPerSecond = 0
 		download.lastSampleBytes = download.bytesDownloaded
 		download.lastSampleTime = Date()
 
@@ -171,6 +177,7 @@ class DownloadManager: NSObject, ObservableObject {
 	func cancelDownload(_ download: Download) {
 		download.task?.cancel()
 		download.isPaused = false
+		download.isAutoRetrying = false
 		
 		if let index = downloads.firstIndex(where: { $0.id == download.id }) {
 			downloads.remove(at: index)
@@ -253,6 +260,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		guard let download = getDownloadTask(by: downloadTask) else { return }
 		
 		DispatchQueue.main.async {
+			// 数据恢复写入说明网络已经恢复，清零自动重试计数
+			download.retryCount = 0
+			download.isAutoRetrying = false
 			download.progress = totalBytesExpectedToWrite > 0
 			? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
 			: 0
@@ -291,6 +301,44 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		// 暂停时 resumeData 已由 cancelByProducingResumeData 回调保存；这里绝不能
 		// 把任务从列表移除，否则点"继续"时会重新新建 task 从头下载。
 		if nsError.code == NSURLErrorCancelled {
+			return
+		}
+
+		// 切换网络、信号中断等属于可恢复错误：保留任务，存下 resumeData 并自动重试
+		let recoverableCodes: Set<Int> = [
+			NSURLErrorTimedOut,
+			NSURLErrorCannotFindHost,
+			NSURLErrorCannotConnectToHost,
+			NSURLErrorNetworkConnectionLost,
+			NSURLErrorDNSLookupFailed,
+			NSURLErrorNotConnectedToInternet,
+			NSURLErrorDataNotAllowed,
+			NSURLErrorCannotLoadFromNetwork,
+			NSURLErrorSecureConnectionFailed
+		]
+		if recoverableCodes.contains(nsError.code) {
+			if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, !data.isEmpty {
+				download.resumeData = data
+			}
+			download.isPaused = true
+			download.isAutoRetrying = true
+			download.speedBytesPerSecond = 0
+			download.retryCount += 1
+
+			// 最多自动重试 10 次（约 30 秒）；之后仍保留在列表中，可手动点继续。
+			if download.retryCount <= 10 {
+				DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak download] in
+					guard
+						let self,
+						let download,
+						download.isAutoRetrying,
+						self.downloads.contains(where: { $0.id == download.id })
+					else { return }
+					self.resumeDownload(download)
+				}
+			} else {
+				download.isAutoRetrying = false
+			}
 			return
 		}
 
