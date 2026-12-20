@@ -423,12 +423,20 @@ extension SigningHandler {
 	/// 返回是否检测到越狱依赖（true 表示这是越狱插件，需要注入适配库；
 	/// false 表示普通应用，不做任何注入，避免误伤导致闪退）。
 	private func _autoFixJailbreakDependencies(for app: URL) async throws -> Bool {
-		let keywords = ["CydiaSubstrate", "Substitute", "ElleKit", "PreferenceLoader", "AppList", "Cephei", "libsubstrate", "libellekit", "MobileSubstrate"]
+		// 只保留真正会被替换/注入的核心越狱库名。PreferenceLoader / AppList / Cephei
+		// 等 tweak 名太宽泛，普通 App 里也可能出现同名资源，绝不能据此注入适配库。
+		let coreNames = [
+			"cydiasubstrate", "libsubstrate.dylib", "mobilesubstrate",
+			"substitute", "libsubstitute.dylib",
+			"ellekit", "libellekit.dylib"
+		]
 
-		// 1) 文件维度：查找越狱相关的 framework / dylib
+		// 1) 文件维度仅用于后续清理，且只认真正的 dylib/framework，
+		//    不能单独作为“这是越狱插件、需要注入 ElleKit”的依据。
 		let matched = _enumerateFiles(at: app) { path in
 			let name = (path as NSString).lastPathComponent.lowercased()
-			return keywords.contains { name.contains($0.lowercased()) }
+			guard name.hasSuffix(".dylib") || name.hasSuffix(".framework") else { return false }
+			return coreNames.contains { name == $0 || name.hasPrefix($0 + ".") || name.contains($0) }
 		}
 
 		// 2) MachO 维度：扫描可执行文件与 dylib/framework，修正硬编码依赖路径。
@@ -459,8 +467,9 @@ extension SigningHandler {
 			}
 		}
 
-		let detected = !matched.isEmpty || detectedFromMachO
-		guard detected else { return false }
+		// 只有 Mach-O load command 里真的出现绝对路径越狱依赖，才允许注入适配库。
+		// 仅凭文件名命中不做任何修改，彻底避免普通大应用误判闪退。
+		guard detectedFromMachO else { return false }
 
 		// 3) 清理与 disinjection：移除旧依赖文件，避免与注入的适配库冲突；
 		//    把其加载路径加入 disInjectionFiles 兜底。

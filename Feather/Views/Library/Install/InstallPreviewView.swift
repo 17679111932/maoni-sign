@@ -133,8 +133,12 @@ struct InstallPreviewView: View {
 				// 本机服务已就绪，唤起系统 OTA 安装；plist 走自建 HTTPS 接口，IPA 走 127.0.0.1。
 				OTAUploader.openInstallURL(url)
 			case .installing:
-				guard !isSharing, progressTask == nil else { break }
-				progressTask = startInstallProgressPolling(bundleID: app.identifier ?? "", viewModel: viewModel)
+				guard !isSharing else { break }
+				// ServerInstaller 已完成 IPA 流式传输，系统桌面已出现下载进度。
+				// 立刻关掉 App 内弹窗，避免遮住 iOS 的「App已载入完成」提示。
+				_signProgress = 1.0
+				_phase = .finished
+				dismiss()
 			case .completed:
 				progressTask?.cancel()
 				progressTask = nil

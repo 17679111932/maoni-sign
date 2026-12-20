@@ -102,6 +102,13 @@ class ServerInstaller: Identifiable, ObservableObject {
 	private func _updateStatus(_ newStatus: InstallerStatusViewModel.InstallerStatus) {
 		DispatchQueue.main.async {
 			self.viewModel.status = newStatus
+			// 弹窗可能在 .installing 时就已关闭，这里负责最终释放本地服务保活。
+			switch newStatus {
+			case .completed, .broken(_):
+				if Self.active === self { Self.active = nil }
+			default:
+				break
+			}
 		}
 	}
 		

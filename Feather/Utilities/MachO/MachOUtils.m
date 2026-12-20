@@ -251,9 +251,10 @@ static BOOL LCIsJailbreakDependency(const char *path) {
 	NSString *s = [NSString stringWithUTF8String:path];
 	if (s == nil) return NO;
 	NSString *lower = [s lowercaseString];
+	// 只保留核心注入库。PreferenceLoader / AppList / Cephei 是 tweak 名称，
+	// 普通应用也可能带上同名资源，不能作为越狱依赖误判依据。
 	NSArray *keywords = @[@"cydiasubstrate", @"libsubstrate", @"mobilesubstrate",
-						  @"ellekit", @"libellekit", @"substitute", @"libsubstitute",
-						  @"preferenceloader", @"applist", @"cephei"];
+						  @"ellekit", @"libellekit", @"substitute", @"libsubstitute"];
 	for (NSString *k in keywords) {
 		if ([lower rangeOfString:k].location != NSNotFound) return YES;
 	}

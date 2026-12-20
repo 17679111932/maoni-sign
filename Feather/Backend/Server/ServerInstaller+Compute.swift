@@ -43,17 +43,22 @@ extension ServerInstaller {
 		// 可用 UserDefaults 覆盖，便于测试或切换域名。
 		let base = UserDefaults.standard.string(forKey: "Feather.localPlistEndpoint")
 			?? "https://sign.mnios.cn/api/local_plist.php"
-		var comps = URLComponents(string: base)!
-		comps.queryItems = [
-			URLQueryItem(name: "bundle_id", value: app.identifier ?? ""),
-			URLQueryItem(name: "name", value: app.name ?? "App"),
-			URLQueryItem(name: "version", value: app.version ?? "1.0"),
-			URLQueryItem(name: "ipa", value: payloadEndpoint.absoluteString),
-		]
-		let manifestURL = comps.url!.absoluteString
-		let encoded = manifestURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-		// itms-services 的 url 参数需要完整百分号编码（与服务端 rawurlencode 一致）。
-		return encoded.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+
+		// 关键：每个查询值只用 .alphanumerics 编码一次，不能先让 URLComponents
+		// 编码中文、再用 .urlQueryAllowed 编码其中的 %，否则应用名会变成
+		// "%E5%B0%8F%E7%BA%A2%E4%B9%A6" 显示。
+		func enc(_ value: String) -> String {
+			value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+		}
+
+		let manifestURL = base
+			+ "?bundle_id=" + enc(app.identifier ?? "")
+			+ "&name=" + enc(app.name ?? "App")
+			+ "&version=" + enc(app.version ?? "1.0")
+			+ "&ipa=" + enc(payloadEndpoint.absoluteString)
+
+		// itms-services 的 url 参数整体再做一次完整百分号编码（等同服务端 rawurlencode）。
+		return manifestURL.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
 	}
 
 	var iTunesLink: String {

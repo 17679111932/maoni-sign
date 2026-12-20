@@ -43,6 +43,14 @@ class OptionsManager: ObservableObject {
 					UserDefaults.standard.set(true, forKey: migrationKey)
 				}
 
+				// 第21轮：自动修改越狱依赖曾对普通大应用误判导致闪退，
+				// 默认改为关闭；仅真正需要适配越狱插件的用户手动开启。
+				let jbMigrationKey = "feather.options.defaults.v21"
+				if !UserDefaults.standard.bool(forKey: jbMigrationKey) {
+					mergedDict["autoModifyJailbreakDeps"] = false
+					UserDefaults.standard.set(true, forKey: jbMigrationKey)
+				}
+
 				let mergedData = try JSONSerialization.data(withJSONObject: mergedDict)
 				self.options = try JSONDecoder().decode(Options.self, from: mergedData)
 				return
@@ -179,7 +187,7 @@ struct Options: Codable, Equatable {
 		changeLanguageFilesForCustomDisplayName: false,
 		injectIntoExtensions: false,
 		mergeEntitlements: false,
-		autoModifyJailbreakDeps: true,
+		autoModifyJailbreakDeps: false,
 		fixWhiteIcon: false,
 		
 		// MARK: Experiments
