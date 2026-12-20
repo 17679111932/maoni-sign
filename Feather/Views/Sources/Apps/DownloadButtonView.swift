@@ -57,6 +57,8 @@ struct DownloadButtonView: View {
 					Group {
 						if app.isLocked {
 							Text("解锁")
+						} else if cardStyle {
+							Text("下载")
 						} else {
 							Text(.localized("Get"))
 						}
@@ -66,7 +68,11 @@ struct DownloadButtonView: View {
 					.foregroundStyle(cardStyle ? Color.white : Color.accentColor)
 					.padding(.horizontal, cardStyle ? 22 : 24)
 					.padding(.vertical, 6)
-					.background(cardStyle ? Color.orange : Color(uiColor: .quaternarySystemFill))
+					.background(
+						cardStyle
+							? (app.isLocked ? Color.orange : Color.accentColor)
+							: Color(uiColor: .quaternarySystemFill)
+					)
 					.clipShape(Capsule())
 				}
 				.buttonStyle(.borderless)

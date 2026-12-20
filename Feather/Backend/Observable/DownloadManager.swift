@@ -124,13 +124,23 @@ class DownloadManager: NSObject, ObservableObject {
 		return download
 	}
 	
-	/// 暂停下载：取消当前 task 并保留 resumeData，download 仍留在列表中。
+	/// 暂停下载：用官方接口取消并拿到 resumeData，保证后续能真正续传而非从头下载。
 	func pauseDownload(_ download: Download) {
 		guard !download.isPaused else { return }
 		download.isPaused = true
 		download.speedBytesPerSecond = 0
-		// 保留 task 引用，让 didCompleteWithError 能匹配到并保存 resumeData。
-		download.task?.cancel()
+
+		guard let task = download.task else { return }
+		// cancel() 不保证把 resumeData 放进 error.userInfo；cancelByProducingResumeData
+		// 是系统提供的专用接口，回调里直接给出可用于续传的数据。
+		task.cancelByProducingResumeData { [weak self, weak download] data in
+			guard let download else { return }
+			DispatchQueue.main.async {
+				if let data, !data.isEmpty {
+					download.resumeData = data
+				}
+			}
+		}
 	}
 
 	func resumeDownload(_ download: Download) {
@@ -276,15 +286,15 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			return
 		}
 
+		let nsError = error as NSError
+		// NSURLErrorCancelled 由我们主动触发（暂停 or 删除）。
+		// 暂停时 resumeData 已由 cancelByProducingResumeData 回调保存；这里绝不能
+		// 把任务从列表移除，否则点"继续"时会重新新建 task 从头下载。
+		if nsError.code == NSURLErrorCancelled {
+			return
+		}
+
 		DispatchQueue.main.async {
-			// 暂停导致的取消：保存 resumeData 供继续下载，不移除任务。
-			if download.isPaused {
-				let nsError = error as NSError
-				if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-					download.resumeData = data
-				}
-				return
-			}
 			if let index = self.getDownloadIndex(by: download.id) {
 				self.downloads.remove(at: index)
 			}

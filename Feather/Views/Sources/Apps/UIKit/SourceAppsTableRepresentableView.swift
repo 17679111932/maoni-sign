@@ -34,38 +34,14 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 			tableView.allowsSelection = false
 		}
 		
-		if
-			let firstSource = sourceContexts.first,
-			sourceContexts.count == 1
-		{
-			let message = firstSource.repository.sourceMessage
-			let news = firstSource.repository.news
-			let hasMessage = !(message?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-			let hasNews = !(news?.isEmpty ?? true)
-
-			if hasMessage || hasNews {
-				let header = UIHostingController(rootView: SourceListHeaderView(message: message, news: news))
-				header.view.backgroundColor = .clear
-
-				func installHeader(_ width: CGFloat) {
-					let safeWidth = width > 0 ? width : UIScreen.main.bounds.width
-					// 让 SwiftUI 按可用宽度计算所需高度（公告文字可能很长）
-					let fitting = header.view.sizeThatFits(
-						CGSize(width: safeWidth, height: UIView.layoutFittingCompressedSize.height)
-					)
-					let height = max(fitting.height, 1)
-					header.view.frame = CGRect(origin: .zero, size: CGSize(width: safeWidth, height: height))
-					tableView.tableHeaderView = header.view
-					tableView.tableHeaderView?.layoutIfNeeded()
-				}
-
-				if tableView.bounds.width > 0 {
-					installHeader(tableView.bounds.width)
-				} else {
-					DispatchQueue.main.async { installHeader(tableView.bounds.width) }
-				}
-			}
-		}
+		// Pull-to-refresh: reload sources from the network.
+		let refreshControl = UIRefreshControl()
+		refreshControl.addTarget(context.coordinator, action: #selector(Coordinator._onPullToRefresh), for: .valueChanged)
+		tableView.refreshControl = refreshControl
+		context.coordinator.refreshControl = refreshControl
+		
+		// 顶部 header：应用数/刷新时间 + 公告卡片 + 资讯轮播。
+		installHeader(on: tableView, context: context)
 		
 		tableView.alpha = 0
 		
@@ -91,6 +67,51 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
 		
 		if sourcesChanged || searchChanged || sortOptionChanged || sortDirectionChanged {
 			context.coordinator.invalidateCache()
+		}
+		if sourcesChanged {
+			// 数据刷新后重建顶部 header，更新应用数与刷新时间。
+			installHeader(on: tableView, context: context)
+		}
+	}
+
+	/// 构建并安装顶部 header（应用数/刷新时间 + 公告 + 资讯）。
+	private func installHeader(on tableView: UITableView, context: Context) {
+		let firstSource = sourceContexts.first
+		let message = firstSource?.repository.sourceMessage
+		let news = firstSource?.repository.news
+		let appCount = sourceContexts.flatMap { $0.repository.apps }.count
+		let hasMessage = !(message?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+		let hasNews = !(news?.isEmpty ?? true)
+		let showHeader = sourceContexts.count == 1 && (hasMessage || hasNews || appCount > 0)
+
+		guard showHeader else {
+			tableView.tableHeaderView = nil
+			return
+		}
+
+		let header = UIHostingController(rootView: SourceListHeaderView(
+			message: message,
+			news: news,
+			appCount: appCount,
+			refreshTime: context.coordinator.refreshTime
+		))
+		header.view.backgroundColor = .clear
+
+		func apply(_ width: CGFloat) {
+			let safeWidth = width > 0 ? width : UIScreen.main.bounds.width
+			let fitting = header.view.sizeThatFits(
+				CGSize(width: safeWidth, height: UIView.layoutFittingCompressedSize.height)
+			)
+			let height = max(fitting.height, 1)
+			header.view.frame = CGRect(origin: .zero, size: CGSize(width: safeWidth, height: height))
+			tableView.tableHeaderView = header.view
+			tableView.tableHeaderView?.layoutIfNeeded()
+		}
+
+		if tableView.bounds.width > 0 {
+			apply(tableView.bounds.width)
+		} else {
+			DispatchQueue.main.async { apply(tableView.bounds.width) }
 		}
 	}
 	
@@ -119,6 +140,23 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
 	
 	private var _cachedSortedApps: [SourceAppEntry] = []
 	weak var uiTableView: UITableView?
+
+	// Pull-to-refresh state
+	weak var refreshControl: UIRefreshControl?
+	private static let _timeFormatter: DateFormatter = {
+		let f = DateFormatter()
+		f.dateFormat = "HH:mm"
+		return f
+	}()
+	var refreshTime: String { Self._timeFormatter.string(from: Date()) }
+
+	@objc func _onPullToRefresh() {
+		NotificationCenter.default.post(name: .featherRefreshSources, object: nil)
+		// 给网络请求一点时间，然后收起刷新控件
+		DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+			self?.refreshControl?.endRefreshing()
+		}
+	}
 	
 	private var _allAppsWithSource: [SourceAppEntry] {
 		sourceContexts.flatMap { context in
@@ -256,8 +294,15 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
 		cell.backgroundColor = .clear
 		cell.contentView.backgroundColor = .clear
 		cell.selectionStyle = .none
-		cell.contentConfiguration = UIHostingConfiguration {
+		cell.layoutMargins = .zero
+		cell.contentView.layoutMargins = .zero
+		let configuration = UIHostingConfiguration {
 			SourceAppsCellView(sourceURL: entry.sourceURL, source: entry.source, app: entry.app)
+		}
+		if #available(iOS 17.4, *) {
+			cell.contentConfiguration = configuration.margins(.all, 0)
+		} else {
+			cell.contentConfiguration = configuration
 		}
 		return cell
 	}
@@ -278,14 +323,12 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
 	}
 	
 	func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+		// 默认排序下应用数已移到顶部卡片上方，这里不再重复显示分组头
+		guard sortOption != .default else { return nil }
+
 		let headerView = tableView.dequeueReusableHeaderFooterView(withIdentifier: "SectionHeader")
-		let title: String
-		
-		switch sortOption {
-		case .default: title = .localized("%lld Apps", arguments: _sortedApps.count)
-		case .name, .date: title = _sortedSectionTitles[section]
-		}
-		
+		let title = _sortedSectionTitles[section]
+
 		headerView?.contentConfiguration = UIHostingConfiguration {
 			HStack {
 				Text(verbatim: title)
@@ -294,8 +337,12 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
 			.font(.headline)
 			.padding(.vertical, 2)
 		}
-		
+
 		return headerView
+	}
+
+	func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+		sortOption == .default ? 0 : UITableView.automaticDimension
 	}
 	
 	func sectionIndexTitles(for tableView: UITableView) -> [String]? {

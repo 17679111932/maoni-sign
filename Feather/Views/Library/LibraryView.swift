@@ -237,17 +237,21 @@ extension LibraryView {
 			}
 		}
 
-		// 文件 tab: segmented switch between 未签名 / 已签名 / 插件.
+		// 文件 tab: segmented switch between 未签名 / 已签名 / 插件 (centered).
 		if mode == .imported {
 			Section {
-				Picker("", selection: $_importedTab) {
-					Text("未签名").tag(0)
-					Text("已签名").tag(1)
-					Text("插件").tag(2)
+				HStack {
+					Spacer()
+					Picker("", selection: $_importedTab) {
+						Text("未签名").tag(0)
+						Text("已签名").tag(1)
+						Text("插件").tag(2)
+					}
+					.pickerStyle(.segmented)
+					.frame(width: 280)
+					Spacer()
 				}
-				.pickerStyle(.segmented)
 				.listRowInsets(EdgeInsets())
-				.frame(maxWidth: 300)
 			}
 		}
 

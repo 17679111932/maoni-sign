@@ -3,7 +3,7 @@
 //  Feather
 //
 //  Announcement (source `message`) shown as a card at the top of the app list,
-//  followed by the optional news carousel.
+//  with the app count / refresh time above it and the optional news carousel below.
 //
 
 import SwiftUI
@@ -13,11 +13,28 @@ import NimbleViews
 struct SourceListHeaderView: View {
 	var message: String?
 	var news: [ASRepository.News]?
+	/// Total number of apps in the current source (already category-filtered).
+	var appCount: Int? = nil
+	/// Human readable refresh time, e.g. "12:48".
+	var refreshTime: String? = nil
 
 	var body: some View {
 		VStack(spacing: 12) {
+			// App count + refresh time, centered above the announcement card.
+			if let appCount {
+				HStack(spacing: 5) {
+					Text("共 \(appCount) 个应用")
+					if let refreshTime, !refreshTime.isEmpty {
+						Text("· 刷新于 \(refreshTime)")
+					}
+				}
+				.font(.subheadline)
+				.foregroundStyle(.secondary)
+				.frame(maxWidth: .infinity, alignment: .center)
+			}
+
 			if let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-				VStack(alignment: .leading, spacing: 8) {
+				VStack(alignment: .center, spacing: 8) {
 					Label("公告", systemImage: "megaphone.fill")
 						.font(.subheadline.weight(.semibold))
 						.foregroundStyle(Color.accentColor)
@@ -26,11 +43,12 @@ struct SourceListHeaderView: View {
 						.font(.caption)
 						.foregroundStyle(.primary)
 						.textSelection(.enabled)
+						.multilineTextAlignment(.center)
 						.fixedSize(horizontal: false, vertical: true)
-						.frame(maxWidth: .infinity, alignment: .leading)
+						.frame(maxWidth: .infinity, alignment: .center)
 				}
 				.padding(14)
-				.frame(maxWidth: .infinity, alignment: .leading)
+				.frame(maxWidth: .infinity, alignment: .center)
 				.background(
 					RoundedRectangle(cornerRadius: 16, style: .continuous)
 						.fill(Color(uiColor: .systemBackground))
