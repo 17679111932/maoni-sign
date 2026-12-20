@@ -7,16 +7,15 @@
 
 import SwiftUI
 import NimbleViews
+import Zsign
 
 // MARK: - View
 struct CertificatesView: View {
 	@AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
 	
 	@State private var _isAddingPresenting = false
-	@State private var _isRenamingPresenting = false
 	@State private var _isSelectedInfoPresenting: CertificatePair?
-	@State private var _certToRename: CertificatePair?
-	@State private var _newNickname: String = ""
+	@State private var _isEntitlementsPresenting: CertificatePair?
 
 	// MARK: Fetch
 	@FetchRequest(
@@ -88,17 +87,12 @@ struct CertificatesView: View {
 		.sheet(item: $_isSelectedInfoPresenting) { cert in
 			CertificatesInfoView(cert: cert)
 		}
+		.sheet(item: $_isEntitlementsPresenting) { cert in
+			_EntitlementsSheet(cert: cert)
+		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			CertificatesAddView()
 				.presentationDetents([.medium])
-		}
-		.alert(.localized("Change Nickname"), isPresented: $_isRenamingPresenting, presenting: _certToRename) { cert in
-			TextField(.localized("Nickname"), text: $_newNickname)
-			Button(.localized("Cancel"), role: .cancel) { }
-			Button(.localized("OK")) {
-				cert.nickname = _newNickname.isEmpty ? nil : _newNickname
-				Storage.shared.saveContext()
-			}
 		}
 	}
 }
@@ -119,7 +113,13 @@ extension CertificatesView {
 			_selectedCertBinding.wrappedValue = index
 		} label: {
 			CertificatesCellView(
-				cert: cert
+				cert: cert,
+				onShowInfo: { _isSelectedInfoPresenting = cert },
+				onViewEntitlements: { _isEntitlementsPresenting = cert },
+				onRefreshStatus: {
+					Storage.shared.revokagedCertificate(for: cert)
+					NotificationCenter.default.post(name: .featherToast, object: "正在检查证书状态…")
+				}
 			)
 			.padding()
 			.background(
@@ -133,40 +133,28 @@ extension CertificatesView {
 						lineWidth: 2
 					)
 			)
-			.contextMenu {
-				_contextActions(for: cert)
-				if cert.isDefault != true {
-					Divider()
-					_actions(for: cert)
-				}
-			}
 			.transaction {
 				$0.animation = nil
 			}
 		}
 		.buttonStyle(.plain)
 	}
-	
-	@ViewBuilder
-	private func _actions(for cert: CertificatePair) -> some View {
-		Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-			Storage.shared.deleteCertificate(for: cert)
+}
+
+// MARK: - 授权信息 Sheet（对应长按菜单的「查看授权」）
+private struct _EntitlementsSheet: View {
+	let cert: CertificatePair
+	@State private var _entitlements: [String: AnyCodable] = [:]
+
+	var body: some View {
+		NBNavigationView(.localized("Entitlements"), displayMode: .inline) {
+			CertificatesInfoEntitlementView(entitlements: _entitlements)
 		}
-	}
-	
-	@ViewBuilder
-	private func _contextActions(for cert: CertificatePair) -> some View {
-		Button(.localized("Get Info"), systemImage: "info.circle") {
-			_isSelectedInfoPresenting = cert
+		.toolbar {
+			NBToolbarButton(role: .close)
 		}
-		Button(.localized("Change Nickname"), systemImage: "pencil") {
-			_newNickname = cert.nickname ?? ""
-			_certToRename = cert
-			_isRenamingPresenting = true
-		}
-		Divider()
-		Button(.localized("Check Revokage"), systemImage: "person.text.rectangle") {
-			Storage.shared.revokagedCertificate(for: cert)
+		.onAppear {
+			_entitlements = Storage.shared.getProvisionFileDecoded(for: cert)?.Entitlements ?? [:]
 		}
 	}
 }

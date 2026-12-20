@@ -16,6 +16,11 @@ struct CertificatesCellView: View {
 	@ObservedObject var cert: CertificatePair
 	
 	@State private var _isUDIDAlertPresenting = false
+
+	// 三个快捷操作回调；仅在证书列表页传入，传入 nil 时不显示操作栏
+	var onShowInfo: (() -> Void)?
+	var onViewEntitlements: (() -> Void)?
+	var onRefreshStatus: (() -> Void)?
 	
 	// UDID from the provisioning profile's ProvisionedDevices list.
 	private var _udid: String? {
@@ -57,8 +62,12 @@ struct CertificatesCellView: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 			
 			_certInfoPill(data: cert)
+
+			// 天数下方三个快捷操作：查看信息 / 查看权限 / 刷新状态
+			if onShowInfo != nil || onViewEntitlements != nil || onRefreshStatus != nil {
+				_actionRow()
+			}
 		}
-		.frame(height: 80)
 		.contentTransition(.opacity)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.onAppear {
@@ -81,6 +90,39 @@ struct CertificatesCellView: View {
 
 // MARK: - Extension: View
 extension CertificatesCellView {
+	@ViewBuilder
+	private func _actionRow() -> some View {
+		HStack(spacing: 8) {
+			if let onShowInfo {
+				_actionButton(title: .localized("Get Info"), systemImage: "info.circle", action: onShowInfo)
+			}
+			if let onViewEntitlements {
+				_actionButton(title: "查看授权", systemImage: "person.text.rectangle", action: onViewEntitlements)
+			}
+			if let onRefreshStatus {
+				_actionButton(title: "刷新状态", systemImage: "arrow.triangle.2.circlepath", action: onRefreshStatus)
+			}
+		}
+		.padding(.top, 2)
+	}
+
+	@ViewBuilder
+	private func _actionButton(title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+		Button(action: action) {
+			HStack(spacing: 4) {
+				Image(systemName: systemImage)
+				Text(title)
+					.lineLimit(1)
+			}
+			.font(.caption2.weight(.medium))
+			.frame(maxWidth: .infinity)
+			.padding(.vertical, 7)
+			.background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+		}
+		.buttonStyle(.plain)
+		.foregroundStyle(.primary)
+	}
+
 	@ViewBuilder
 	private func _certInfoPill(data: CertificatePair) -> some View {
 		let pillItems = _buildPills(from: data)

@@ -4,19 +4,33 @@
 Creates blobs + tree + commit from local uncommitted-on-remote commits and updates
 the branch ref. This triggers GitHub Actions the same way a normal push does.
 
-Usage: python deploy/push_via_api.py [branch]
+Usage:
+  python deploy/push_via_api.py [branch] [--bump-version] [--set-version X.Y.Z]
+
+  --bump-version   打包前把版本号 patch +1（0.0.1 -> 0.0.2）
+  --set-version    打包前把版本号设为指定值（正式发布用，如 1.0.0）
 """
 import sys
 import os
 import json
 import base64
+import re
 import subprocess
 import urllib.request
 import urllib.error
 import ssl
 
 REPO = "17679111932/feather-cert"
-BRANCH = sys.argv[1] if len(sys.argv) > 1 else "main"
+_args = sys.argv[1:]
+_set_version = None
+if "--set-version" in _args:
+    _i = _args.index("--set-version")
+    _set_version = _args[_i + 1] if _i + 1 < len(_args) else None
+    if not _set_version:
+        raise SystemExit("--set-version 后需跟版本号，例如 --set-version 1.0.0")
+BUMP_VERSION = ("--bump-version" in _args) or (_set_version is not None)
+_positional = [a for a in _args if not a.startswith("--") and a != _set_version]
+BRANCH = _positional[0] if _positional else "main"
 API = "https://api.github.com"
 PROXY = os.environ.get("HTTPS_PROXY", "http://127.0.0.1:14856")
 
@@ -78,7 +92,38 @@ def api(method, path, body=None):
         raise RuntimeError("API %s %s -> HTTP %s: %s" % (method, path, e.code, detail[:600]))
 
 
+def _apply_version_bump():
+    """打包前更新 Feather.xcconfig 版本号，并 amend 进当前提交，确保被 diff 捕获。"""
+    config = os.path.join(REPO_ROOT, "Feather.xcconfig")
+    with open(config, "r", encoding="utf-8") as f:
+        text = f.read()
+    pat = re.compile(r"^(FEATHER_PROJECT_VERSION\s*=\s*)(\d+\.\d+\.\d+)", re.M)
+    m = pat.search(text)
+    if not m:
+        raise RuntimeError("未找到 FEATHER_PROJECT_VERSION")
+    current = m.group(2)
+    if _set_version:
+        target = _set_version
+    else:
+        major, minor, patch = (int(x) for x in current.split("."))
+        target = "%d.%d.%d" % (major, minor, patch + 1)
+    new_text, n = pat.subn(lambda mm: mm.group(1) + target, text, count=1)
+    if n != 1:
+        raise RuntimeError("版本号写入失败")
+    with open(config, "w", encoding="utf-8", newline="") as f:
+        f.write(new_text)
+    print("version: %s -> %s" % (current, target))
+    git("add", "Feather.xcconfig")
+    # amend 到当前提交，使版本改动包含在待推送的 diff 内
+    rc, out, err = _git_rc("commit", "--amend", "--no-edit")
+    if rc != 0:
+        raise RuntimeError("amend version commit failed: %s" % err)
+
+
 def main():
+    if BUMP_VERSION:
+        _apply_version_bump()
+
     remote_sha = api("GET", "/repos/%s/git/ref/heads/%s" % (REPO, BRANCH))["object"]["sha"]
     local_head = git("rev-parse", "HEAD")
     print("remote %s: %s" % (BRANCH, remote_sha[:10]))

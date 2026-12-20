@@ -82,6 +82,15 @@ struct SettingsView: View {
 					Label("隐私政策", systemImage: "hand.raised")
 				}
 			}
+
+			Section {
+				HStack {
+					Text("当前版本")
+					Spacer()
+					Text(Self._appVersion)
+						.foregroundStyle(.secondary)
+				}
+			}
 		}
 		}
 	}
@@ -89,6 +98,11 @@ struct SettingsView: View {
 
 // MARK: - View extension
 extension SettingsView {
+	/// 读取打包时写入 Info.plist 的 MARKETING_VERSION（Feather.xcconfig 中的 FEATHER_PROJECT_VERSION）
+	static var _appVersion: String {
+		Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.1"
+	}
+
 	// TODO: 地址确定后取消注释，并在 body 的 Form 顶部加回 _feedback()
 	// @ViewBuilder
 	// private func _feedback() -> some View {

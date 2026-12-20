@@ -54,13 +54,6 @@ struct DefaultSourceTabView: View {
 					}
 					.accessibilityLabel("软件源列表")
 				}
-				ToolbarItem(placement: .topBarTrailing) {
-					Button {
-						_isAddingPresenting = true
-					} label: {
-						Image(systemName: "plus")
-					}
-				}
 			}
 			.sheet(isPresented: $_isAddingPresenting) {
 				SourcesAddView()
