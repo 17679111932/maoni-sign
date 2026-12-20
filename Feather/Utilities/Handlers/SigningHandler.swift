@@ -86,9 +86,11 @@ final class SigningHandler: NSObject {
 			try await _fixWhiteIcon(for: movedAppPath)
 		}
 		
-		// 自动修改越狱依赖：删除已知的越狱注入框架/dylib
+		// 自动修改越狱依赖：分析依赖清单 → 修正不兼容路径 → 替换缺失库。
+		// 仅当应用本身含越狱插件/依赖时才触发修复与适配库注入；普通应用（微信等）不会被改动。
+		var detectedJailbreakTweak = false
 		if _options.autoModifyJailbreakDeps {
-			try await _removeJailbreakDependencies(for: movedAppPath)
+			detectedJailbreakTweak = try await _autoFixJailbreakDependencies(for: movedAppPath)
 		}
 		
 		if !_options.removeFiles.isEmpty {
@@ -102,11 +104,13 @@ final class SigningHandler: NSObject {
 			try await _locateMachosAndChangeToSDK26(for: movedAppPath)
 		}
 		
-		// 注意：autoModifyJailbreakDeps（自动修改越狱依赖）只做「移除」旧依赖，
-		// 绝不在这里强制注入 ElleKit。对大型应用（微信/小红书等）强制注入越狱
-		// 运行时会导致签名后安装成功但一打开就闪退。是否注入 ElleKit 只由用户
-		// 在「注入设置」里显式开启 experiment_replaceSubstrateWithEllekit 决定。
 		var effectiveOptions = _options
+		// 若「自动修改越狱依赖」检测到应用内含越狱插件依赖，则注入内置的适配版
+		// ElleKit 运行时，替换设备上不兼容的旧 Substrate。普通应用不含此类依赖，
+		// detectedJailbreakTweak 为 false，不会注入，因此不会像之前那样让大应用闪退。
+		if detectedJailbreakTweak {
+			effectiveOptions.experiment_replaceSubstrateWithEllekit = true
+		}
 
 		if effectiveOptions.experiment_replaceSubstrateWithEllekit {
 			try await _inject(for: movedAppPath, with: effectiveOptions)
@@ -410,17 +414,56 @@ extension SigningHandler {
 		}
 	}
 	
-	/// 移除常见的越狱注入依赖（CydiaSubstrate / Substitute / ElleKit 等），
-	/// 同时把它们的可执行加载路径加入 disInjectionFiles，避免残留 load command 导致启动崩溃。
-	private func _removeJailbreakDependencies(for app: URL) async throws {
+	/// 自动修改越狱依赖（完整逻辑）：
+	///  1) 分析依赖清单：扫描 app 内所有 MachO，检测越狱运行时的动态库加载项；
+	///  2) 修正不兼容项：把硬编码绝对路径（如 /Library/Frameworks/...）
+	///     改为设备无关的 @rpath 相对路径，避免路径不匹配导致崩溃；
+	///  3) 替换/清理：移除设备中版本不兼容的旧越狱框架文件，让后续流程把
+	///     内置适配版 ElleKit 注入到 Frameworks 正确位置。
+	/// 返回是否检测到越狱依赖（true 表示这是越狱插件，需要注入适配库；
+	/// false 表示普通应用，不做任何注入，避免误伤导致闪退）。
+	private func _autoFixJailbreakDependencies(for app: URL) async throws -> Bool {
 		let keywords = ["CydiaSubstrate", "Substitute", "ElleKit", "PreferenceLoader", "AppList", "Cephei", "libsubstrate", "libellekit", "MobileSubstrate"]
+
+		// 1) 文件维度：查找越狱相关的 framework / dylib
 		let matched = _enumerateFiles(at: app) { path in
 			let name = (path as NSString).lastPathComponent.lowercased()
 			return keywords.contains { name.contains($0.lowercased()) }
 		}
-		
-		guard !matched.isEmpty else { return }
-		
+
+		// 2) MachO 维度：扫描可执行文件与 dylib/framework，修正硬编码依赖路径。
+		//    只有 load command 里真的出现越狱依赖才算「检测到越狱插件」。
+		var detectedFromMachO = false
+		let machos = _enumerateFiles(at: app) { path in
+			let lower = path.lowercased()
+			if lower.contains("_codesignature/") || lower.contains("/info.plist") { return false }
+			return lower.hasSuffix(".dylib")
+				|| lower.hasSuffix(".framework")
+				|| !lower.contains("/") // 主可执行文件（bundle 根目录）
+		}
+		for url in machos {
+			let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+			let machoFiles: [URL]
+			if isDir, let bundle = Bundle(url: url), let exec = bundle.executableURL {
+				machoFiles = [exec]
+			} else if isDir {
+				machoFiles = []
+			} else {
+				machoFiles = [url]
+			}
+			for file in machoFiles {
+				if let report = LCFixJailbreakDependencies(file.path), !report.isEmpty {
+					detectedFromMachO = true
+					Logger.misc.info("[JB deps] \(file.lastPathComponent): \(report)")
+				}
+			}
+		}
+
+		let detected = !matched.isEmpty || detectedFromMachO
+		guard detected else { return false }
+
+		// 3) 清理与 disinjection：移除旧依赖文件，避免与注入的适配库冲突；
+		//    把其加载路径加入 disInjectionFiles 兜底。
 		var loadPaths: [String] = []
 		for url in matched {
 			let name = url.lastPathComponent
@@ -435,10 +478,12 @@ extension SigningHandler {
 			])
 			try? _fileManager.removeFileIfNeeded(at: url)
 		}
-		
+
 		var combined = _options.disInjectionFiles
 		combined.append(contentsOf: loadPaths)
 		_options.disInjectionFiles = Array(Set(combined))
+
+		return true
 	}
 	
 	/// 修复白图标：按 bundle 中真实存在的 png 重建 CFBundleIcons，

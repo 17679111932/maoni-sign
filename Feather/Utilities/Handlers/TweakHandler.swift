@@ -48,14 +48,16 @@ class TweakHandler {
 		//	our own version containing ElleKit
 		// other:
 		// 	just return if it exists, should work fine
-		if _fileManager.fileExists(atPath: frameworksPath.path) {
-			if _options.experiment_replaceSubstrateWithEllekit {
-				Logger.misc.info("Attempting to replace Substrate with ElleKit")
+		if _options.experiment_replaceSubstrateWithEllekit {
+			// 明确要求「替换为适配版 ElleKit」：无论旧 Substrate 是否还在都注入，
+			// 这样自动修改越狱依赖清理掉旧框架后仍能把适配库放到正确位置。
+			Logger.misc.info("Attempting to replace Substrate with ElleKit")
+			if _fileManager.fileExists(atPath: frameworksPath.path) {
 				try _fileManager.removeFileIfNeeded(at: frameworksPath)
-				try await addEllekit()
-			} else {
-				return
 			}
+			try await addEllekit()
+		} else if _fileManager.fileExists(atPath: frameworksPath.path) {
+			return
 		} else {
 			guard !_urls.isEmpty else { return }
 			try await addEllekit()

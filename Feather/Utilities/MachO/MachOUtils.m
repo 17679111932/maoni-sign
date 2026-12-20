@@ -243,3 +243,139 @@ bad:
 	close(fd);
 	return resultXML;
 }
+
+// MARK: - Jailbreak dependency path fixup
+
+static BOOL LCIsJailbreakDependency(const char *path) {
+	if (path == NULL) return NO;
+	NSString *s = [NSString stringWithUTF8String:path];
+	if (s == nil) return NO;
+	NSString *lower = [s lowercaseString];
+	NSArray *keywords = @[@"cydiasubstrate", @"libsubstrate", @"mobilesubstrate",
+						  @"ellekit", @"libellekit", @"substitute", @"libsubstitute",
+						  @"preferenceloader", @"applist", @"cephei"];
+	for (NSString *k in keywords) {
+		if ([lower rangeOfString:k].location != NSNotFound) return YES;
+	}
+	return NO;
+}
+
+/// 对单个 (可能 fat 中的) slice 修复越狱依赖路径。offset 为 slice 起始偏移。
+static NSString *LCFixDepsAtSlice(uint8_t *mapped, size_t fileSize, off_t offset, uint32_t index) {
+	uint8_t *base = mapped + offset;
+	if ((size_t)(offset + sizeof(struct mach_header_64)) > fileSize) return nil;
+
+	uint32_t magic = *(uint32_t *)base;
+	BOOL is64 = NO;
+	uint32_t ncmds = 0;
+	uint32_t sizeofcmds = 0;
+	uint8_t *cmds = NULL;
+
+	if (magic == MH_MAGIC || magic == MH_CIGAM) {
+		struct mach_header *h = (struct mach_header *)base;
+		ncmds = OSSwapInt32(h->ncmds);   // file is host-endian after mmap on device; keep as-is below
+		ncmds = h->ncmds;
+		sizeofcmds = h->sizeofcmds;
+		cmds = base + sizeof(struct mach_header);
+	} else if (magic == MH_MAGIC_64 || magic == MH_CIGAM_64) {
+		struct mach_header_64 *h = (struct mach_header_64 *)base;
+		is64 = YES;
+		ncmds = h->ncmds;
+		sizeofcmds = h->sizeofcmds;
+		cmds = base + sizeof(struct mach_header_64);
+	} else {
+		return nil;
+	}
+
+	(void)is64;
+	if ((size_t)(cmds - mapped) + sizeofcmds > fileSize) return nil;
+
+	NSMutableString *report = [NSMutableString string];
+	uint8_t *cur = cmds;
+	uint8_t *cmdsEnd = cmds + sizeofcmds;
+
+	for (uint32_t i = 0; i < ncmds; i++) {
+		if (cur + sizeof(struct load_command) > cmdsEnd) break;
+		struct load_command *lc = (struct load_command *)cur;
+		if (lc->cmdsize < sizeof(struct load_command) || cur + lc->cmdsize > cmdsEnd) break;
+
+		if (lc->cmd == LC_LOAD_DYLIB || lc->cmd == LC_LOAD_WEAK_DYLIB || lc->cmd == LC_REEXPORT_DYLIB) {
+			struct dylib_command *dc = (struct dylib_command *)cur;
+			uint32_t nameOff = dc->dylib.name.offset;
+			if (nameOff < sizeof(struct dylib_command) || nameOff > lc->cmdsize) {
+				cur += lc->cmdsize;
+				continue;
+			}
+			char *namePtr = (char *)cur + nameOff;
+			size_t nameCap = lc->cmdsize - nameOff; // 含结尾 \0 的可用容量
+			if (!LCIsJailbreakDependency(namePtr)) {
+				cur += lc->cmdsize;
+				continue;
+			}
+			// 仅处理绝对路径（越狱环境常见 /Library/Frameworks/...）
+			if (namePtr[0] != '/') {
+				cur += lc->cmdsize;
+				continue;
+			}
+			NSString *orig = [NSString stringWithUTF8String:namePtr];
+			// 取最后两段作为 @rpath 目标，例如 /Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate
+			NSArray *parts = [orig componentsSeparatedByString:@"/"];
+			NSMutableArray *tail = [NSMutableArray array];
+			NSInteger take = 0;
+			for (NSInteger p = parts.count - 1; p >= 0 && take < 2; p--) {
+				NSString *seg = parts[p];
+				if (seg.length == 0) continue;
+				[tail insertObject:seg atIndex:0];
+				take++;
+			}
+			NSString *newPath = [@"@rpath/" stringByAppendingString:[tail componentsJoinedByString:@"/"]];
+			const char *newC = [newPath UTF8String];
+			size_t newLen = strlen(newC) + 1;
+			if (newLen > nameCap) {
+				// 新路径放不下则跳过，避免破坏 load command 结构
+				cur += lc->cmdsize;
+				continue;
+			}
+			memset(namePtr, 0, nameCap);
+			memcpy(namePtr, newC, newLen);
+			[report appendFormat:@"slice %u: %@ -> %@\n", index, orig, newPath];
+		}
+		cur += lc->cmdsize;
+	}
+
+	return report.length ? report : nil;
+}
+
+NSString *LCFixJailbreakDependencies(const char *path) {
+	int fd = open(path, O_RDWR, 0600);
+	if (fd < 0) return nil;
+	struct stat s = {0};
+	if (fstat(fd, &s) != 0 || s.st_size < sizeof(uint32_t)) { close(fd); return nil; }
+	void *map = mmap(NULL, s.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (map == MAP_FAILED) { close(fd); return nil; }
+
+	NSMutableString *report = [NSMutableString string];
+	uint8_t *mapped = (uint8_t *)map;
+	uint32_t magic = *(uint32_t *)mapped;
+
+	if (magic == FAT_MAGIC || magic == FAT_CIGAM) {
+		struct fat_header *fat = (struct fat_header *)mapped;
+		uint32_t nfat = OSSwapBigToHostInt32(fat->nfat_arch);
+		struct fat_arch *archs = (struct fat_arch *)(mapped + sizeof(struct fat_header));
+		for (uint32_t i = 0; i < nfat; i++) {
+			uint32_t off = OSSwapBigToHostInt32(archs[i].offset);
+			uint32_t size = OSSwapBigToHostInt32(archs[i].size);
+			if (off > (uint32_t)s.st_size || size > (uint32_t)s.st_size - off) continue;
+			NSString *r = LCFixDepsAtSlice(mapped, s.st_size, off, i);
+			if (r) [report appendString:r];
+		}
+	} else if (magic == MH_MAGIC || magic == MH_MAGIC_64 || magic == MH_CIGAM || magic == MH_CIGAM_64) {
+		NSString *r = LCFixDepsAtSlice(mapped, s.st_size, 0, 0);
+		if (r) [report appendString:r];
+	}
+
+	if (report.length) msync(map, s.st_size, MS_SYNC);
+	munmap(map, s.st_size);
+	close(fd);
+	return report.length ? report : nil;
+}
