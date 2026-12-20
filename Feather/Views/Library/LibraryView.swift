@@ -233,7 +233,8 @@ extension LibraryView {
 			Section {
 				ForEach(downloadManager.downloads) { download in
 					DownloadingCellView(download: download)
-						.listRowSeparator(.hidden)
+						.listRowSeparator(.hidden, edges: .top)
+						.listRowSeparator(.visible, edges: .bottom)
 				}
 			}
 		}

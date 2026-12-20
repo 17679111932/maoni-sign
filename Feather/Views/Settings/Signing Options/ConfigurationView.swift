@@ -1,8 +1,8 @@
 //
-//  SigningOptionsView.swift
-//  Feather
+//  ConfigurationView.swift
+//  猫腻签
 //
-//  Created by samara on 15.04.2025.
+//  默认签名配置：与签名页「签名设置」保持相同的选项，每项带图标。
 //
 
 import SwiftUI
@@ -13,42 +13,50 @@ import Zip
 struct ConfigurationView: View {
 	@StateObject private var _optionsManager = OptionsManager.shared
 	@AppStorage("Feather.compressionLevel") private var _compressionLevel: Int = ZipCompression.DefaultCompression.rawValue
-	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
 	@State var isRandomAlertPresenting = false
 	@State var randomString = ""
-	
+
+	/// 压缩级别分段控件：速度 / 大小，与签名页共用同一份存储值。
+	private var _compressionBinding: Binding<Int> {
+		Binding(
+			get: { self.$_compressionLevel.wrappedValue == ZipCompression.BestCompression.rawValue ? 1 : 0 },
+			set: { newValue in
+				self.$_compressionLevel.wrappedValue = newValue == 0
+					? ZipCompression.BestSpeed.rawValue
+					: ZipCompression.BestCompression.rawValue
+			}
+		)
+	}
+
 	// MARK: Body
 	var body: some View {
 		NBList("默认签名配置") {
-			Section {
-				NavigationLink(destination: ConfigurationDictView(
-					title: .localized("Display Names"),
-					dataDict: $_optionsManager.options.displayNames
-				)
-				) {
-					Label(.localized("Display Names"), systemImage: "character.cursor.ibeam")
+			HStack(spacing: 12) {
+				Label("压缩级别", systemImage: "archivebox")
+				Spacer(minLength: 12)
+				Picker("", selection: _compressionBinding) {
+					Text("速度").tag(0)
+					Text("大小").tag(1)
 				}
-				NavigationLink(destination: ConfigurationDictView(
-					title: .localized("Identifiers"),
-					dataDict: $_optionsManager.options.identifiers
-				)
-				) {
-					Label(.localized("Identifiers"), systemImage: "person.text.rectangle")
-				}
-			}footer: {
-				Text(.localized("This allows you to set rules for automatically replacing the Bundle ID/Display Name when signing an app."))
+				.pickerStyle(.segmented)
+				.labelsHidden()
+				.frame(maxWidth: 220)
 			}
-			SigningOptionsView(options: $_optionsManager.options)
 
-			// 归档与压缩内容并入默认签名配置，展示方式与签名设置一致
-			DisclosureGroup("归档与压缩") {
-				Picker(.localized("Compression Level"), systemImage: "archivebox", selection: $_compressionLevel) {
-					ForEach(ZipCompression.allCases, id: \.rawValue) { level in
-						Text(level.label).tag(level)
-					}
-				}
-				Toggle(.localized("Show Sheet when Exporting"), systemImage: "square.and.arrow.up", isOn: $_useShareSheet)
-			}
+			_settingToggle("仅修改，不重新签名", systemImage: "pencil.circle", isOn: Binding(
+				get: { _optionsManager.options.signingOption == .onlyModify },
+				set: { _optionsManager.options.signingOption = $0 ? .onlyModify : .default }
+			))
+			_settingToggle("自动修改越狱依赖", systemImage: "wrench.and.screwdriver", isOn: $_optionsManager.options.autoModifyJailbreakDeps)
+			_settingToggle("开启文件访问", systemImage: "folder.badge.person.crop", isOn: $_optionsManager.options.fileSharing)
+			_settingToggle("移除应用跳转", systemImage: "ellipsis.curlybraces", isOn: $_optionsManager.options.removeURLScheme)
+			_settingToggle("移除描述文件", systemImage: "doc.badge.gearshape", isOn: $_optionsManager.options.removeProvisioning)
+			_settingToggle("修复白图标", systemImage: "app.dashed", isOn: $_optionsManager.options.fixWhiteIcon)
+			_settingToggle("签名后立即安装", systemImage: "arrow.down.circle", isOn: $_optionsManager.options.post_installAppAfterSigned)
+			_settingToggle("签名后删除", systemImage: "trash", isOn: $_optionsManager.options.post_deleteAppAfterSigned)
+			_settingToggle("启用液态玻璃", systemImage: "26.circle", isOn: $_optionsManager.options.experiment_supportLiquidGlass)
+				.disabled(_optionsManager.options.experiment_disableLiquidGlass)
+			_settingToggle("iPad 全屏", systemImage: "ipad.landscape", isOn: $_optionsManager.options.ipadFullscreen)
 		}
 		.toolbar {
 			NBToolbarMenu(
@@ -66,6 +74,13 @@ struct ConfigurationView: View {
 			_optionsManager.saveOptions()
 		}
 	}
+
+	@ViewBuilder
+	private func _settingToggle(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+		Toggle(isOn: isOn) {
+			Label(title, systemImage: systemImage)
+		}
+	}
 }
 
 // MARK: - Extension: View
@@ -81,7 +96,7 @@ extension ConfigurationView {
 			}
 		}
 	}
-	
+
 	@ViewBuilder
 	private func _randomMenuAlert() -> some View {
 		TextField(.localized("String"), text: $randomString)
@@ -90,7 +105,7 @@ extension ConfigurationView {
 				_optionsManager.options.ppqString = randomString
 			}
 		}
-		
+
 		Button(.localized("Cancel"), role: .cancel) {}
 	}
 }
