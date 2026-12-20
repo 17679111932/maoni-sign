@@ -23,9 +23,16 @@ struct CertificatesInfoEntitlementCellView: View {
 			HStack {
 				Text(key)
 				Spacer()
-				Text(_formatted(value))
-					.foregroundStyle(.secondary)
-					.copyableText(_formatted(value))
+				if let boolValue = value as? Bool {
+					// true 显示明显的绿色对勾，false 显示灰色叉号
+					Image(systemName: boolValue ? "checkmark.circle.fill" : "xmark.circle")
+						.foregroundStyle(boolValue ? Color.green : Color.secondary)
+						.imageScale(.large)
+				} else {
+					Text(_formatted(value))
+						.foregroundStyle(.secondary)
+						.copyableText(_formatted(value))
+				}
 			}
 		}
 	}

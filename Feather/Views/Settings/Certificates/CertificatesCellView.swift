@@ -94,13 +94,13 @@ extension CertificatesCellView {
 	private func _actionRow() -> some View {
 		HStack(spacing: 8) {
 			if let onShowInfo {
-				_actionButton(title: .localized("Get Info"), systemImage: "info.circle", action: onShowInfo)
+				_actionButton(title: "证书信息", systemImage: "info.circle", action: onShowInfo)
 			}
 			if let onViewEntitlements {
-				_actionButton(title: "查看授权", systemImage: "person.text.rectangle", action: onViewEntitlements)
+				_actionButton(title: "证书权限", systemImage: "person.text.rectangle", action: onViewEntitlements)
 			}
 			if let onRefreshStatus {
-				_actionButton(title: "刷新状态", systemImage: "arrow.triangle.2.circlepath", action: onRefreshStatus)
+				_actionButton(title: "证书状态", systemImage: "arrow.triangle.2.circlepath", action: onRefreshStatus)
 			}
 		}
 		.padding(.top, 2)

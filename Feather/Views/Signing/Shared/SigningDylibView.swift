@@ -79,9 +79,19 @@ struct SigningDylibView: View {
 
 // MARK: - Extension: View
 extension SigningDylibView {
-	/// 取路径最后一段作为显示名（如 @executable_path/xnsp.dylib -> xnsp.dylib）
+	/// 取路径中带后缀的最后一段作为显示名：
+	/// @rpath/xfile.framework/xfile -> xfile.framework
+	/// @executable_path/xnsp.dylib -> xnsp.dylib
 	private static func _fileName(of path: String) -> String {
-		(path as NSString).lastPathComponent
+		let components = (path as NSString).pathComponents
+		let suffixes = [".framework", ".dylib", ".bundle", ".appex", ".app", ".deb", ".ipa"]
+		for component in components.reversed() {
+			let lower = component.lowercased()
+			if suffixes.contains(where: { lower.hasSuffix($0) }) {
+				return component
+			}
+		}
+		return (path as NSString).lastPathComponent
 	}
 
 	private func _loadDylibs() {
@@ -92,7 +102,15 @@ extension SigningDylibView {
 		
 		let allDylibs = Zsign.listDylibs(appExecutable: execPath).map { $0 as String }
 		
-		_dylibs = allDylibs.filter { $0.hasPrefix("@rpath") || $0.hasPrefix("@executable_path") }
+		// dylib 排在前面，其余（framework 等）排在后面；组内按名称排序
+		_dylibs = allDylibs
+			.filter { $0.hasPrefix("@rpath") || $0.hasPrefix("@executable_path") }
+			.sorted { a, b in
+				let aDylib = a.lowercased().hasSuffix(".dylib")
+				let bDylib = b.lowercased().hasSuffix(".dylib")
+				if aDylib != bDylib { return aDylib }
+				return _fileName(of: a) < _fileName(of: b)
+			}
 		_hiddenDylibCount = allDylibs.count - _dylibs.count
 	}
 }
