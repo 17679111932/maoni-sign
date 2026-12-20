@@ -33,7 +33,16 @@ class OptionsManager: ObservableObject {
 				for (key, value) in savedDict {
 					mergedDict[key] = value
 				}
-				
+
+				// 第10轮默认配置升级：老存档只迁移一次，之后用户仍可自行关闭
+				let migrationKey = "feather.options.defaults.v10"
+				if !UserDefaults.standard.bool(forKey: migrationKey) {
+					for key in ["fileSharing", "removeURLScheme", "removeProvisioning", "ipadFullscreen", "autoModifyJailbreakDeps"] {
+						mergedDict[key] = true
+					}
+					UserDefaults.standard.set(true, forKey: migrationKey)
+				}
+
 				let mergedData = try JSONSerialization.data(withJSONObject: mergedDict)
 				self.options = try JSONDecoder().decode(Options.self, from: mergedData)
 				return
