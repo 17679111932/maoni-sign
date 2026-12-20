@@ -16,6 +16,10 @@ import IDeviceSwift
 
 // MARK: - Class
 class ServerInstaller: Identifiable, ObservableObject {
+	/// 安装弹窗可能被自动关闭，这里保留一次安装周期的强引用，
+	/// 防止 Vapor 本地服务在 iOS 下载 IPA 前被 deinit 关掉。
+	static var active: ServerInstaller?
+
 	let id = UUID()
 	let port = Int.random(in: 4000...8000)
 	private var _needsShutdown = false
@@ -107,5 +111,14 @@ class ServerInstaller: Identifiable, ObservableObject {
 	
 	func getIPFix() -> Bool {
 		UserDefaults.standard.bool(forKey: "Feather.ipFix")
+	}
+
+	/// 由 InstallPreviewView 在发起安装前调用，下载完成后释放。
+	func keepAlive() {
+		Self.active = self
+	}
+
+	func releaseKeepAlive() {
+		if Self.active === self { Self.active = nil }
 	}
 }

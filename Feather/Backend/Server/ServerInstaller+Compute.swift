@@ -39,11 +39,21 @@ extension ServerInstaller {
 	}
 	
 	var externalServerLink: String {
-		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(app.identifier!)&name=\(app.name!)&version=\(app.version!)&fetchurl=\(self.payloadEndpoint.absoluteString)"
-		let encodedBaseUrl = baseUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-		let finalEncodedUrl = encodedBaseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-		
-		return finalEncodedUrl
+		// 自建 plist 接口：只返回几百字节 XML，IPA 仍由 App 本机服务提供。
+		// 可用 UserDefaults 覆盖，便于测试或切换域名。
+		let base = UserDefaults.standard.string(forKey: "Feather.localPlistEndpoint")
+			?? "https://sign.mnios.cn/api/local_plist.php"
+		var comps = URLComponents(string: base)!
+		comps.queryItems = [
+			URLQueryItem(name: "bundle_id", value: app.identifier ?? ""),
+			URLQueryItem(name: "name", value: app.name ?? "App"),
+			URLQueryItem(name: "version", value: app.version ?? "1.0"),
+			URLQueryItem(name: "ipa", value: payloadEndpoint.absoluteString),
+		]
+		let manifestURL = comps.url!.absoluteString
+		let encoded = manifestURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+		// itms-services 的 url 参数需要完整百分号编码（与服务端 rawurlencode 一致）。
+		return encoded.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
 	}
 
 	var iTunesLink: String {

@@ -26,11 +26,11 @@ struct InstallPreviewView: View {
 	@State private var autoDismissTask: Task<Void, Never>?
 	@State private var _isUploading = false
 
-	// 服务端 OTA 分阶段进度与状态
+	// 本机安装分阶段进度与状态
 	private enum SignPhase: Equatable {
 		case packaging   // 正在签名/打包
-		case uploading   // 正在上传到安装服务器
-		case finished    // 签名完成，已唤起系统安装
+		case installing  // 正在通过 127.0.0.1 本机安装
+		case finished    // 安装完成
 	}
 	@State private var _phase: SignPhase = .packaging
 	@State private var _signProgress: Double = 0
@@ -38,6 +38,7 @@ struct InstallPreviewView: View {
 
 	var app: AppInfoPresentable
 	@StateObject var viewModel: InstallerStatusViewModel
+	@StateObject var installer: ServerInstaller
 
 	@State var isSharing: Bool
 
@@ -46,12 +47,13 @@ struct InstallPreviewView: View {
 		self.isSharing = isSharing
 		let viewModel = InstallerStatusViewModel(isIdevice: false)
 		self._viewModel = StateObject(wrappedValue: viewModel)
+		self._installer = StateObject(wrappedValue: try! ServerInstaller(app: app, viewModel: viewModel))
 	}
 
 	private var _phaseText: String {
 		switch _phase {
 		case .packaging: return "正在签名并打包…"
-		case .uploading: return "正在上传到安装服务器…"
+		case .installing: return "正在本机安装…"
 		case .finished:  return "签名完成，正在唤起安装…"
 		}
 	}
@@ -126,17 +128,44 @@ struct InstallPreviewView: View {
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 		.onReceive(viewModel.$status) { newStatus in
 			switch newStatus {
-			case .completed, .broken(_):
+			case .ready:
+				guard !isSharing, let url = URL(string: installer.iTunesLinkExternal) else { break }
+				// 本机服务已就绪，唤起系统 OTA 安装；plist 走自建 HTTPS 接口，IPA 走 127.0.0.1。
+				OTAUploader.openInstallURL(url)
+			case .installing:
+				guard !isSharing, progressTask == nil else { break }
+				progressTask = startInstallProgressPolling(bundleID: app.identifier ?? "", viewModel: viewModel)
+			case .completed:
 				progressTask?.cancel()
 				progressTask = nil
+				installer.releaseKeepAlive()
 				#if !targetEnvironment(macCatalyst)
 				BackgroundAudioManager.shared.stop()
 				#endif
+				if !isSharing {
+					_signProgress = 1.0
+					_phase = .finished
+				}
+			case .broken(let error):
+				progressTask?.cancel()
+				progressTask = nil
+				installer.releaseKeepAlive()
+				#if !targetEnvironment(macCatalyst)
+				BackgroundAudioManager.shared.stop()
+				#endif
+				UIAlertController.showAlertWithOk(
+					title: "安装失败",
+					message: String(describing: error)
+				)
 			default:
 				break
 			}
 		}
-		// 打包阶段平滑推进到 0.45；上传阶段改由真实字节进度驱动，不再用假进度覆盖
+		.onReceive(viewModel.$installProgress) { value in
+			guard !isSharing, _phase == .installing else { return }
+			_signProgress = 0.45 + min(1, max(0, value)) * 0.55
+		}
+		// 打包阶段平滑推进到 0.45；安装阶段由系统安装进度驱动
 		.onReceive(Timer.publish(every: 0.08, on: .main, in: .common).autoconnect()) { _ in
 			guard !isSharing else { return }
 			if _phase == .packaging, _signProgress < 0.45 {
@@ -240,9 +269,6 @@ struct InstallPreviewView: View {
 		// 在闭包外提取值，避免在 Task.detached 中跨 actor 边界访问 View 属性
 		let sharing = isSharing
 		let useShareSheet = _useShareSheet
-		let bundleID = app.identifier ?? ""
-		let appName = app.name ?? "App"
-		let appVersion = app.version ?? "1.0"
 
 		Task.detached {
 			do {
@@ -270,40 +296,18 @@ struct InstallPreviewView: View {
 						}
 					}
 				} else {
-					// 服务端 OTA 分发：上传已签名 IPA → 拿 itms-services 链接 → 系统安装框
+					// 本机安装：IPA 由 App 内 Vapor 服务在 127.0.0.1 直接提供给系统安装器。
+					// 不上传服务器、不经过对象存储/CDN，服务器带宽占用为 0。
 					await MainActor.run {
-						self._phase = .uploading
-						self._isUploading = true
-						viewModel.status = .sendingPayload
-					}
-
-					let result = try await OTAUploader.shared.upload(
-						ipaURL: packageUrl,
-						bundleID: bundleID,
-						appName: appName,
-						version: appVersion,
-						progress: { fraction in
-							// 上传阶段映射到 0.45~1.0，反映真实字节进度，不再卡在假 92%
-							Task { @MainActor in
-								self._signProgress = 0.45 + fraction * 0.55
-							}
-						}
-					)
-
-					await MainActor.run {
+						self._phase = .installing
+						self._signProgress = 0.45
 						self._isUploading = false
-						self._signProgress = 1.0
-						self._phase = .finished
-						self._installURL = result.installURL
+						self.installer.packageUrl = packageUrl
+						self.installer.keepAlive()
 						viewModel.status = .ready
-						// Global 2-second "签名完成" toast (works even if the sheet was closed).
-						NotificationCenter.default.post(name: .featherSigningDidFinish, object: result.installURL)
 					}
-
-					// 签名完成后短暂展示完成态，再唤起系统 OTA 安装弹窗
-					try? await Task.sleep(nanoseconds: 600_000_000)
-					await MainActor.run { OTAUploader.openInstallURL(result.installURL) }
-					// onChange(_phase) 会在完成后 2 秒自动关闭弹窗，用户也可随时手动关闭
+					// .onReceive(.ready) 会打开 itms-services；ServerInstaller 随后
+					// 更新 sendingManifest / sendingPayload / installing / completed。
 				}
 			} catch {
 				await MainActor.run {

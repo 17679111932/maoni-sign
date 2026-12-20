@@ -285,10 +285,30 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 		_createPipeline()
 		_createDocumentsDirectories()
 		ResetView.clearWorkCache()
+		_forceSemiLocalInstallMode()
 		_addDefaultCertificates()
 		DefaultSourcesLoader.shared.autoImportIfNeeded()
 		CertificatePlatformService.shared.autoSyncIfNeeded()
 		return true
+	}
+
+	/// 猫腻签只在本机安装：强制 Semi Local + 127.0.0.1。
+	/// 本地安装器在 App 内提供 IPA，plist 由自建 sign.mnios.cn HTTPS 接口生成，
+	/// 不依赖 backloop.dev / palera.in 证书包，也不上传 IPA 到任何服务器。
+	private func _forceSemiLocalInstallMode() {
+		let defaults = UserDefaults.standard
+		defaults.set(0, forKey: "Feather.installationMethod") // Server（本地服务）
+		defaults.set(1, forKey: "Feather.serverMethod")       // Semi Local（HTTP）
+		defaults.set(true, forKey: "Feather.ipFix")           // 只用 127.0.0.1
+
+		// 清掉历史 Fully Local 证书残留，避免任何 TLS 相关逻辑误触发。
+		let docs = URL.documentsDirectory
+		for name in ["server.crt", "server.pem", "commonName.txt"] {
+			let file = docs.appendingPathComponent(name)
+			if FileManager.default.fileExists(atPath: file.path) {
+				try? FileManager.default.removeItem(at: file)
+			}
+		}
 	}
 
 	private func _createPipeline() {
