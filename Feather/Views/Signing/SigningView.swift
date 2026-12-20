@@ -8,11 +8,13 @@
 import SwiftUI
 import PhotosUI
 import NimbleViews
+import Zip
 
 // MARK: - View
 struct SigningView: View {
 	@Environment(\.dismiss) var dismiss
 	@StateObject private var _optionsManager = OptionsManager.shared
+	@AppStorage("Feather.compressionLevel") private var _compressionLevel: Int = ZipCompression.DefaultCompression.rawValue
 	
 	@State private var _temporaryOptions: Options = OptionsManager.shared.options
 	@State private var _temporaryCertificate: Int
@@ -35,6 +37,18 @@ struct SigningView: View {
 		return certificates[_temporaryCertificate]
 	}
 	
+	/// 签名设置里的压缩级别：速度 / 大小，与「归档与压缩」共用同一个存储值。
+	private var _compressionMode: Binding<Int> {
+		Binding(
+			get: { self.$_compressionLevel.wrappedValue == ZipCompression.BestCompression.rawValue ? 1 : 0 },
+			set: { newValue in
+				self.$_compressionLevel.wrappedValue = newValue == 0
+					? ZipCompression.BestSpeed.rawValue
+					: ZipCompression.BestCompression.rawValue
+			}
+		)
+	}
+	
 	var app: AppInfoPresentable
 	
 	init(app: AppInfoPresentable) {
@@ -45,11 +59,11 @@ struct SigningView: View {
 		
 	// MARK: Body
 	var body: some View {
-		NBNavigationView("", displayMode: .inline) {
+		NBNavigationView("签名设置", displayMode: .inline) {
 			Form {
 				_customizationOptions(for: app)
-				_pluginSection(for: app)
 				_cert()
+				_pluginSection(for: app)
 				_customizationProperties(for: app)
 				
 				// horrible
@@ -80,14 +94,6 @@ struct SigningView: View {
 
 			.toolbar {
 				NBToolbarButton(role: .dismiss)
-				ToolbarItem(placement: .principal) {
-					HStack(spacing: 8) {
-						FRAppIconView(app: app, size: 26)
-						Text(app.name ?? .localized("Unknown"))
-							.font(.headline)
-							.lineLimit(1)
-					}
-				}
 				ToolbarItem(placement: .topBarTrailing) {
 					Image("Glyph")
 						.resizable()
@@ -166,11 +172,15 @@ extension SigningView {
 				Button(.localized("Choose from Files"), systemImage: "folder") { _isFilePickerPresenting = true }
 				Button(.localized("Choose from Photos"), systemImage: "photo") { _isImagePickerPresenting = true }
 			} label: {
-				if let icon = appIcon {
-					Image(uiImage: icon)
-						.appIconStyle()
-				} else {
-					FRAppIconView(app: app, size: 56)
+				HStack {
+					Text("桌面图标")
+					Spacer(minLength: 12)
+					if let icon = appIcon {
+						Image(uiImage: icon)
+							.appIconStyle()
+					} else {
+						FRAppIconView(app: app, size: 56)
+					}
 				}
 			}
 			
@@ -220,7 +230,7 @@ extension SigningView {
 	/// 移除插件 / 注入插件，放到一级入口（原「自定义」同级）单独成模块。
 	@ViewBuilder
 	private func _pluginSection(for app: AppInfoPresentable) -> some View {
-		NBSection("插件") {
+		NBSection("插件管理") {
 			NavigationLink("移除插件") {
 				SigningDylibView(
 					app: app,
@@ -247,35 +257,40 @@ extension SigningView {
 	/// 签名设置里的具体开关，每项都对应真实的签名行为。
 	@ViewBuilder
 	private func _signingSettings() -> some View {
-		_settingToggle("仅修改，不重新签名", systemImage: "pencil.circle", isOn: Binding(
+		// 压缩级别放在第一项，与「归档与压缩」共用同一份设置
+		HStack(spacing: 12) {
+			Text("压缩级别")
+			Spacer(minLength: 12)
+			Picker("", selection: _compressionMode) {
+				Text("速度").tag(0)
+				Text("大小").tag(1)
+			}
+			.pickerStyle(.segmented)
+			.labelsHidden()
+			.frame(maxWidth: 220)
+		}
+		
+		_settingToggle("仅修改，不重新签名", isOn: Binding(
 			get: { _temporaryOptions.signingOption == .onlyModify },
 			set: { _temporaryOptions.signingOption = $0 ? .onlyModify : .default }
 		))
-		_settingToggle("自动移除越狱依赖", systemImage: "trash.slash", isOn: $_temporaryOptions.autoRemoveJailbreakDeps)
-		_settingToggle("自动注入越狱依赖", systemImage: "syringe", isOn: $_temporaryOptions.autoInjectJailbreakDeps)
-		
-		SigningOptionsView.picker(
-			"修改版本限制（最低版本要求）",
-			systemImage: "ruler",
-			selection: $_temporaryOptions.minimumAppRequirement,
-			values: Options.MinimumAppRequirement.allCases
-		)
-		
-		_settingToggle("开启文件访问（文件共享）", systemImage: "folder.badge.person.crop", isOn: $_temporaryOptions.fileSharing)
-		_settingToggle("移除应用跳转（URL Scheme）", systemImage: "ellipsis.curlybraces", isOn: $_temporaryOptions.removeURLScheme)
-		_settingToggle("移除描述文件", systemImage: "doc.badge.gearshape", isOn: $_temporaryOptions.removeProvisioning)
-		_settingToggle("修复白图标", systemImage: "app.dashed", isOn: $_temporaryOptions.fixWhiteIcon)
-		_settingToggle("签名后立即安装", systemImage: "arrow.down.circle", isOn: $_temporaryOptions.post_installAppAfterSigned)
-		_settingToggle("签名后删除", systemImage: "trash", isOn: $_temporaryOptions.post_deleteAppAfterSigned)
-		_settingToggle("启用液态玻璃", systemImage: "26.circle", isOn: $_temporaryOptions.experiment_supportLiquidGlass)
+		_settingToggle("自动移除越狱依赖", isOn: $_temporaryOptions.autoRemoveJailbreakDeps)
+		_settingToggle("自动注入越狱依赖", isOn: $_temporaryOptions.autoInjectJailbreakDeps)
+		_settingToggle("开启文件访问", isOn: $_temporaryOptions.fileSharing)
+		_settingToggle("移除应用跳转", isOn: $_temporaryOptions.removeURLScheme)
+		_settingToggle("移除描述文件", isOn: $_temporaryOptions.removeProvisioning)
+		_settingToggle("修复白图标", isOn: $_temporaryOptions.fixWhiteIcon)
+		_settingToggle("签名后立即安装", isOn: $_temporaryOptions.post_installAppAfterSigned)
+		_settingToggle("签名后删除", isOn: $_temporaryOptions.post_deleteAppAfterSigned)
+		_settingToggle("启用液态玻璃", isOn: $_temporaryOptions.experiment_supportLiquidGlass)
 			.disabled(_temporaryOptions.experiment_disableLiquidGlass)
-		_settingToggle("iPad 全屏", systemImage: "ipad.landscape", isOn: $_temporaryOptions.ipadFullscreen)
+		_settingToggle("iPad 全屏", isOn: $_temporaryOptions.ipadFullscreen)
 	}
 	
 	@ViewBuilder
-	private func _settingToggle(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+	private func _settingToggle(_ title: String, isOn: Binding<Bool>) -> some View {
 		Toggle(isOn: isOn) {
-			Label(title, systemImage: systemImage)
+			Text(title)
 		}
 	}
 	

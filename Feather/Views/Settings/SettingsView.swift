@@ -38,7 +38,7 @@ struct SettingsView: View {
     
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Settings")) {
+		NBNavigationView("我的") {
 		Form {
 				NBSection(.localized("Certificates")) {
 
@@ -73,10 +73,14 @@ struct SettingsView: View {
 			} footer: {
 				Text(.localized("Configure the apps zip compression levels, and custom modifications to apps."))
 			}
-                
-				_directories()
-                
-				Section {
+
+			Section {
+				NavigationLink(destination: CacheDetailView()) {
+					Label("清理缓存", systemImage: "trash.circle")
+				}
+			}
+
+			Section {
 					NavigationLink(destination: ResetView()) {
 						Label(.localized("Reset"), systemImage: "trash")
 					}
@@ -104,21 +108,4 @@ extension SettingsView {
 	// 		Text(.localized("If any issues occur within the app please report it via the GitHub repository. When submitting an issue, make sure to submit detailed information."))
 	// 	}
 	// }
-    
-	@ViewBuilder
-	private func _directories() -> some View {
-		NBSection(.localized("Misc")) {
-			Button(.localized("Open Documents"), systemImage: "folder") {
-				UIApplication.open(URL.documentsDirectory.toSharedDocumentsURL()!)
-			}
-			Button(.localized("Open Archives"), systemImage: "folder") {
-				UIApplication.open(FileManager.default.archives.toSharedDocumentsURL()!)
-			}
-			Button(.localized("Open Certificates"), systemImage: "folder") {
-				UIApplication.open(FileManager.default.certificates.toSharedDocumentsURL()!)
-			}
-		} footer: {
-			Text(.localized("All of the apps files are contained in the documents directory, here are some quick links to these."))
-		}
-	}
 }
