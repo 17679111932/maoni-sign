@@ -136,13 +136,11 @@ struct InstallPreviewView: View {
 				break
 			}
 		}
-		// 签名/上传阶段平滑推进进度条，等真实响应到达后置 1.0
+		// 打包阶段平滑推进到 0.45；上传阶段改由真实字节进度驱动，不再用假进度覆盖
 		.onReceive(Timer.publish(every: 0.08, on: .main, in: .common).autoconnect()) { _ in
 			guard !isSharing else { return }
 			if _phase == .packaging, _signProgress < 0.45 {
 				_signProgress = min(0.45, _signProgress + 0.01)
-			} else if _phase == .uploading, _signProgress < 0.92 {
-				_signProgress = min(0.92, _signProgress + 0.015)
 			}
 		}
 		.onAppear(perform: _install)
@@ -283,7 +281,13 @@ struct InstallPreviewView: View {
 						ipaURL: packageUrl,
 						bundleID: bundleID,
 						appName: appName,
-						version: appVersion
+						version: appVersion,
+						progress: { fraction in
+							// 上传阶段映射到 0.45~1.0，反映真实字节进度，不再卡在假 92%
+							Task { @MainActor in
+								self._signProgress = 0.45 + fraction * 0.55
+							}
+						}
 					)
 
 					await MainActor.run {

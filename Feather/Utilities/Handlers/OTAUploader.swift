@@ -29,6 +29,24 @@ final class OTAUploader {
 		let ipaURL: String
 	}
 
+	/// 上传进度代理：把底层 URLSession 的字节进度透传给 UI。
+	private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate {
+		let onProgress: (Double) -> Void
+		init(onProgress: @escaping (Double) -> Void) { self.onProgress = onProgress }
+
+		func urlSession(
+			_ session: URLSession,
+			task: URLSessionTask,
+			didSendBodyData bytesSent: Int64,
+			totalBytesSent: Int64,
+			totalBytesExpectedToSend: Int64
+		) {
+			guard totalBytesExpectedToSend > 0 else { return }
+			let fraction = Double(totalBytesSent) / Double(totalBytesExpectedToSend)
+			onProgress(min(1, max(0, fraction)))
+		}
+	}
+
 	/// 上传已签名 IPA，返回 itms-services 安装链接。
 	/// - Parameters:
 	///   - ipaURL: 本地已签名 IPA 路径
@@ -71,11 +89,37 @@ final class OTAUploader {
 		}
 		defer { try? FileManager.default.removeItem(at: bodyFile) }
 
+		// 大 IPA（小红书/微信等 200M+）在移动网络下上传耗时可能远超 URLSession 默认的
+		// 60 秒请求超时，这里放宽到 15 分钟请求 / 30 分钟资源，并通过代理回传真实字节进度。
+		let configuration = URLSessionConfiguration.default
+		configuration.timeoutIntervalForRequest = 900
+		configuration.timeoutIntervalForResource = 1800
+		configuration.waitsForConnectivity = true
+		let delegate = UploadProgressDelegate { fraction in
+			DispatchQueue.main.async { progress?(fraction) }
+		}
+		let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+		defer { session.finishTasksAndInvalidate() }
+
 		let (data, response): (Data, URLResponse)
 		do {
-			(data, response) = try await URLSession.shared.upload(for: request, fromFile: bodyFile)
+			(data, response) = try await withCheckedThrowingContinuation { continuation in
+				let task = session.uploadTask(with: request, fromFile: bodyFile) { data, response, error in
+					if let error {
+						continuation.resume(throwing: error)
+					} else if let data, let response {
+						continuation.resume(returning: (data, response))
+					} else {
+						continuation.resume(throwing: OTAError(message: "上传失败：服务端无响应"))
+					}
+				}
+				task.resume()
+			}
 		} catch {
-			throw OTAError(message: "上传失败：\(error.localizedDescription)")
+			let msg = (error as? URLError)?.code == .timedOut
+				? "上传超时：网络较慢，请切换到 Wi-Fi 或较稳定的网络后重试"
+				: "上传失败：\(error.localizedDescription)"
+			throw OTAError(message: msg)
 		}
 
 		progress?(1.0)
