@@ -41,7 +41,7 @@ struct CertificatesView: View {
 			ForEach(Array(_certificates.enumerated()), id: \.element.uuid) { index, cert in
 				_cellButton(for: cert, at: index)
 					.listRowSeparator(.hidden)
-					.listRowInsets(EdgeInsets())
+					.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 					.listRowBackground(Color.clear)
 					.swipeActions(edge: .leading, allowsFullSwipe: true) {
 						if cert.isDefault != true {

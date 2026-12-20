@@ -57,17 +57,14 @@ struct SettingsView: View {
 					Text(.localized("Add and manage certificates used for signing applications."))
 				}
 
-			Section {
-					NavigationLink(destination: AppearanceView()) {
-						Label("主题", systemImage: "paintbrush")
-					}
+			NBSection("设置") {
+				NavigationLink(destination: AppearanceView()) {
+					Label("主题", systemImage: "paintbrush")
 				}
-
-				NBSection(.localized("Features")) {
-					NavigationLink(destination: ConfigurationView()) {
-						Label("默认签名配置", systemImage: "signature")
-					}
+				NavigationLink(destination: ConfigurationView()) {
+					Label("默认签名配置", systemImage: "signature")
 				}
+			}
 
 			Section {
 				NavigationLink(destination: CacheDetailView()) {
@@ -79,14 +76,6 @@ struct SettingsView: View {
 					}
 				}
 			}
-
-			Section {
-					NavigationLink(destination: ResetView()) {
-						Label(.localized("Reset"), systemImage: "trash")
-					}
-				} footer: {
-					Text(.localized("Reset the applications sources, certificates, apps, and general contents."))
-				}
 
 			Section {
 				NavigationLink(destination: PrivacyPolicyView()) {

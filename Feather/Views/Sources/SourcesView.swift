@@ -12,12 +12,19 @@ import NimbleViews
 
 // MARK: - View
 struct SourcesView: View {
+	@Environment(\.dismiss) private var dismiss
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
+	var showsCloseButton: Bool = false
+
 	@StateObject var viewModel = SourcesViewModel.shared
 	@State private var _isAddingPresenting = false
 	@State private var _addingSourceLoading = false
 	@State private var _searchText = ""
-	
+
+	init(showsCloseButton: Bool = false) {
+		self.showsCloseButton = showsCloseButton
+	}
+
 	private var _filteredSources: [AltSource] {
 		_sources.filter { _searchText.isEmpty || ($0.name?.localizedCaseInsensitiveContains(_searchText) ?? false) }
 	}
@@ -70,6 +77,11 @@ struct SourcesView: View {
 				}
 			}
 			.toolbar {
+				if showsCloseButton {
+					ToolbarItem(placement: .topBarLeading) {
+						Button("关闭") { dismiss() }
+					}
+				}
 				NBToolbarButton(
 					systemImage: "plus",
 					style: .icon,

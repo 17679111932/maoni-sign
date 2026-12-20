@@ -12,6 +12,7 @@ import NimbleViews
 struct DefaultSourceTabView: View {
 	@StateObject private var _viewModel = SourcesViewModel.shared
 	@State private var _isAddingPresenting = false
+	@State private var _isSourceListPresenting = false
 
 	@FetchRequest(
 		entity: AltSource.entity(),
@@ -45,6 +46,14 @@ struct DefaultSourceTabView: View {
 				}
 			}
 			.toolbar {
+				ToolbarItem(placement: .topBarLeading) {
+					Button {
+						_isSourceListPresenting = true
+					} label: {
+						Image(systemName: "chevron.left")
+					}
+					.accessibilityLabel("软件源列表")
+				}
 				ToolbarItem(placement: .topBarTrailing) {
 					Button {
 						_isAddingPresenting = true
@@ -55,6 +64,9 @@ struct DefaultSourceTabView: View {
 			}
 			.sheet(isPresented: $_isAddingPresenting) {
 				SourcesAddView()
+			}
+			.fullScreenCover(isPresented: $_isSourceListPresenting) {
+				SourcesView(showsCloseButton: true)
 			}
 		}
 		.task(id: Array(_sources)) {
