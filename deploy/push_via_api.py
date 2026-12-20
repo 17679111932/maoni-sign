@@ -20,7 +20,7 @@ import urllib.request
 import urllib.error
 import ssl
 
-REPO = "17679111932/feather-cert"
+REPO = "17679111932/maoni-sign"
 _args = sys.argv[1:]
 _set_version = None
 if "--set-version" in _args:

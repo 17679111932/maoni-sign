@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-GitHub Actions IPA fetcher for feather-cert.
+GitHub Actions IPA fetcher for maoni-sign.
 
 Waits for the "Build IPA" workflow run of a given commit to finish, then
 downloads the Feather-unsigned artifact and extracts Feather.ipa locally.
@@ -27,7 +27,7 @@ import subprocess
 import argparse
 import shutil
 
-REPO = "17679111932/feather-cert"
+REPO = "17679111932/maoni-sign"
 API = "https://api.github.com"
 ARTIFACT_NAME = "Feather-unsigned"
 WORKFLOW_NAME = "Build IPA"
@@ -86,18 +86,18 @@ def get_token():
 
 
 def get_proxy():
-    """Proxy: prefer git config (the one used for GitHub push, proven to work),
-    then fall back to env vars. The WorkBuddy env proxy often points elsewhere."""
+    """Proxy: prefer env vars (WorkBuddy rotates the port each session), then
+    fall back to git config. Stale git proxy ports break every API call."""
+    for var in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            return val
     try:
         rc, out, _ = _run(["git", "config", "--get", "http.proxy"])
         if rc == 0 and out.strip():
             return out.strip()
     except Exception:
         pass
-    for var in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
-        val = os.environ.get(var, "").strip()
-        if val:
-            return val
     return ""
 
 

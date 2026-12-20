@@ -2,7 +2,7 @@
 chcp 65001 >nul
 cd /d "%~dp0.."
 echo.
-echo  [feather-cert] fetch latest built IPA from GitHub Actions
+echo  [maoni-sign] fetch latest built IPA from GitHub Actions
 echo.
 
 rem Find a usable python (any python 3 works; only stdlib is used).
