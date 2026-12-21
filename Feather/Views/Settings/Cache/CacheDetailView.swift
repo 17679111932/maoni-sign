@@ -91,7 +91,7 @@ extension CacheDetailView {
 			!countedPrefixes.contains { url.lastPathComponent.hasPrefix($0) }
 		}
 		let trashURL = URL.documentsDirectory.appendingPathComponent("Trash", isDirectory: true)
-		let iconCacheURL = caches.appendingPathComponent("thewonderofyou.Feather.datacache", isDirectory: true)
+		let iconCacheURL = caches.appendingPathComponent("ios.maoni.sign.datacache", isDirectory: true)
 
 		return [
 			CacheEntry(id: "trash", name: "回收站", urls: [trashURL], size: _size(of: [trashURL])),
@@ -129,7 +129,7 @@ extension CacheDetailView {
 			FRIconCache.shared.invalidateAll()
 			if let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first {
 				try? fileManager.removeItem(
-					at: caches.appendingPathComponent("thewonderofyou.Feather.datacache", isDirectory: true)
+					at: caches.appendingPathComponent("ios.maoni.sign.datacache", isDirectory: true)
 				)
 			}
 		}
@@ -158,7 +158,7 @@ extension CacheDetailView {
 
 		if let caches {
 			try? fileManager.removeItem(
-				at: caches.appendingPathComponent("thewonderofyou.Feather.datacache", isDirectory: true)
+				at: caches.appendingPathComponent("ios.maoni.sign.datacache", isDirectory: true)
 			)
 		}
 		try? fileManager.removeItem(
