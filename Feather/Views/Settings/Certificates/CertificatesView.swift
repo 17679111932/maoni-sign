@@ -15,7 +15,7 @@ struct CertificatesView: View {
 	
 	@State private var _isAddingPresenting = false
 	@State private var _isSelectedInfoPresenting: CertificatePair?
-	@State private var _isEntitlementsPresenting: CertificatePair?
+	@State private var _isCheckPresenting: CertificatePair?
 
 	// MARK: Fetch
 	@FetchRequest(
@@ -87,8 +87,8 @@ struct CertificatesView: View {
 		.sheet(item: $_isSelectedInfoPresenting) { cert in
 			CertificatesInfoView(cert: cert)
 		}
-		.sheet(item: $_isEntitlementsPresenting) { cert in
-			_EntitlementsSheet(cert: cert)
+		.sheet(item: $_isCheckPresenting) { cert in
+			CertCheckResultView(cert: cert)
 		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			CertificatesAddView()
@@ -115,7 +115,7 @@ extension CertificatesView {
 			CertificatesCellView(
 				cert: cert,
 				onShowInfo: { _isSelectedInfoPresenting = cert },
-				onViewEntitlements: { _isEntitlementsPresenting = cert },
+				onViewEntitlements: { _isCheckPresenting = cert },
 				onRefreshStatus: {
 					Storage.shared.revokagedCertificate(for: cert)
 					NotificationCenter.default.post(name: .featherToast, object: "正在检查证书状态…")
@@ -138,23 +138,5 @@ extension CertificatesView {
 			}
 		}
 		.buttonStyle(.plain)
-	}
-}
-
-// MARK: - 授权信息 Sheet（对应长按菜单的「查看授权」）
-private struct _EntitlementsSheet: View {
-	let cert: CertificatePair
-	@State private var _entitlements: [String: AnyCodable] = [:]
-
-	var body: some View {
-		NBNavigationView(.localized("Entitlements"), displayMode: .inline) {
-			CertificatesInfoEntitlementView(entitlements: _entitlements)
-		}
-		.toolbar {
-			NBToolbarButton(role: .close)
-		}
-		.onAppear {
-			_entitlements = Storage.shared.getProvisionFileDecoded(for: cert)?.Entitlements ?? [:]
-		}
 	}
 }

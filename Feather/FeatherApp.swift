@@ -95,7 +95,7 @@ struct FeatherApp: App {
 	
 	private func _handleURL(_ url: URL) {
 		if url.scheme == "feather" {
-			/// feather://cert-platform-config?token=<token|base64>&udid=<udid>&endpoint=<url>&autosync=1
+			/// feather://cert-platform-config?token=<token|base64>&udid=<udid>&endpoint=<url>&check=<cert_check.php url>&autosync=1
 			/// Provision the certificate station credentials without touching the UI.
 			if url.host == "cert-platform-config" {
 				guard
@@ -116,6 +116,7 @@ struct FeatherApp: App {
 				let token = decoded(values["token"])
 				let udid = decoded(values["udid"])
 				let endpoint = decoded(values["endpoint"])
+				let checkEndpoint = decoded(values["check"])
 				var autoSync: Bool?
 				if let raw = values["autosync"] {
 					autoSync = ["1", "true", "yes"].contains(raw.lowercased())
@@ -127,6 +128,7 @@ struct FeatherApp: App {
 					udid: udid,
 					autoSync: autoSync
 				)
+				CertCheckService.shared.configure(endpoint: checkEndpoint)
 
 				CertificatePlatformService.shared.sync { result in
 					switch result {
