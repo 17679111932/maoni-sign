@@ -17,7 +17,7 @@ struct SettingsView: View {
 
 	// 应用配置：App「我的」页快捷入口（签名注入 + 运行时刷新）
 	@StateObject private var _appConfig = AppConfigLoader.shared
-	@State private var _openURL: URL?
+	@State private var _popupLink: AppConfigLink?
 
 	// MARK: Fetch
 	@FetchRequest(
@@ -58,26 +58,23 @@ struct SettingsView: View {
 					Text(.localized("Add and manage certificates used for signing applications."))
 				}
 
-			// 应用配置：快捷入口链接（后台可配置，优先显示在设置模块上方）
+			// 应用配置：快捷入口（后台可配置，链接直接打开浏览器，弹窗在 App 内居中显示）
 			if !_appConfig.links.isEmpty {
 				NBSection(_appConfig.title, systemName: "link") {
 					ForEach(_appConfig.links) { link in
 						Button {
-							_openURL = link.safeURL
-						} label: {
-							Label(link.title, systemImage: "safari")
-								.foregroundStyle(.primary)
-						}
-						.contextMenu {
-							Button {
-								if let url = link.safeURL { UIApplication.open(url) }
-							} label: {
-								Label("在浏览器打开", systemImage: "arrow.up.forward.safari")
+							if link.isPopup {
+								_popupLink = link
+							} else if let url = link.safeURL {
+								UIApplication.open(url)
 							}
+						} label: {
+							Label(link.title, systemImage: link.isPopup ? "doc.text" : "safari")
+								.foregroundStyle(.primary)
 						}
 					}
 				} footer: {
-					Text("点击在 App 内打开，长按可跳转浏览器。")
+					Text("点击「链接」直接打开浏览器，点击「弹窗」在 App 内查看内容。")
 				}
 			}
 
@@ -117,10 +114,9 @@ struct SettingsView: View {
 			}
 		}
 		}
-		.sheet(isPresented: Binding(get: { _openURL != nil }, set: { if !$0 { _openURL = nil } })) {
-			if let url = _openURL {
-				SafariRepresentableView(url: url)
-					.ignoresSafeArea()
+		.overlay {
+			if let link = _popupLink {
+				AppLinkPopupView(link: link) { _popupLink = nil }
 			}
 		}
 		.onAppear {

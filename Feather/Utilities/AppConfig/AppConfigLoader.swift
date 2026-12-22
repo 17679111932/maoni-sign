@@ -11,18 +11,34 @@ import Foundation
 import OSLog
 import Combine
 
-/// 单条快捷入口链接
+/// 单条快捷入口（type=link 直接打开浏览器；type=popup 在 App 内居中弹窗显示内容）
 struct AppConfigLink: Decodable, Identifiable, Hashable {
 	let title: String
-	let url: String
+	let type: String?
+	let url: String?
+	let content: String?
 
-	var id: String { url + "|" + title }
+	var id: String { (type ?? "link") + "|" + (url ?? "") + "|" + title }
+
+	/// 弹窗类型：在 App 屏幕中间弹出页面显示内容
+	var isPopup: Bool { type == "popup" }
+
+	/// 弹窗文字内容
+	var popupContent: String {
+		(content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+	}
 
 	/// 仅允许 http/https，防止 javascript:/data: 等危险链接
 	var safeURL: URL? {
-		guard let u = URL(string: url), let scheme = u.scheme?.lowercased() else { return nil }
+		guard let raw = url, let u = URL(string: raw), let scheme = u.scheme?.lowercased() else { return nil }
 		guard scheme == "http" || scheme == "https" else { return nil }
 		return u
+	}
+
+	/// 校验条目有效性：链接必须有合法网址；弹窗需有文字内容或合法网址
+	var isValid: Bool {
+		guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+		return isPopup ? (safeURL != nil || !popupContent.isEmpty) : (safeURL != nil)
 	}
 }
 
@@ -120,7 +136,7 @@ final class AppConfigLoader: ObservableObject {
 		if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 			self.title = title
 		}
-		let valid = (links ?? []).filter { $0.safeURL != nil }
+		let valid = (links ?? []).filter { $0.isValid }
 		self.links = Array(valid.prefix(12))
 	}
 }
