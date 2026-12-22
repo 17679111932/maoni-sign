@@ -11,15 +11,18 @@ import UniformTypeIdentifiers
 public struct FileImporterRepresentableView: UIViewControllerRepresentable {
 	public var allowedContentTypes: [UTType]
 	public var allowsMultipleSelection: Bool = false
+	public var directoryURL: URL?
 	public var onDocumentsPicked: ([URL]) -> Void
 	
 	public init(
 		allowedContentTypes: [UTType],
 		allowsMultipleSelection: Bool = false,
+		directoryURL: URL? = nil,
 		onDocumentsPicked: @escaping ([URL]) -> Void
 	) {
 		self.allowedContentTypes = allowedContentTypes
 		self.allowsMultipleSelection = allowsMultipleSelection
+		self.directoryURL = directoryURL
 		self.onDocumentsPicked = onDocumentsPicked
 	}
 	
@@ -31,6 +34,10 @@ public struct FileImporterRepresentableView: UIViewControllerRepresentable {
 		let picker = UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes, asCopy: true)
 		picker.delegate = context.coordinator
 		picker.allowsMultipleSelection = allowsMultipleSelection
+		// 优先定位到指定目录（如签名插件默认定位到 App 的 Documents）
+		if let directoryURL, FileManager.default.fileExists(atPath: directoryURL.path) {
+			picker.directoryURL = directoryURL
+		}
 		return picker
 	}
 	

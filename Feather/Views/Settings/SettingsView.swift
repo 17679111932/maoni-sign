@@ -14,14 +14,18 @@ import IDeviceSwift
 // MARK: - View
 struct SettingsView: View {
 	@AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
-	
+
+	// 应用配置：App「我的」页快捷入口（签名注入 + 运行时刷新）
+	@StateObject private var _appConfig = AppConfigLoader.shared
+	@State private var _openURL: URL?
+
 	// MARK: Fetch
 	@FetchRequest(
 		entity: CertificatePair.entity(),
 		sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)],
 		animation: .snappy
 	) private var _certificates: FetchedResults<CertificatePair>
-	
+
 	private var selectedCertificate: CertificatePair? {
 		guard
 			_storedSelectedCert >= 0,
@@ -32,10 +36,7 @@ struct SettingsView: View {
 		return _certificates[_storedSelectedCert]
 	}
 
-    
-	// TODO: 填入你自己的地址后，放开 _feedback() 的注释即可恢复反馈入口
-	// private let _githubUrl = "https://your-domain.com"
-    
+
 	// MARK: Body
 	var body: some View {
 		NBNavigationView("我的", displayMode: .inline) {
@@ -57,6 +58,29 @@ struct SettingsView: View {
 					Text(.localized("Add and manage certificates used for signing applications."))
 				}
 
+			// 应用配置：快捷入口链接（后台可配置，优先显示在设置模块上方）
+			if !_appConfig.links.isEmpty {
+				NBSection(_appConfig.title, systemName: "link") {
+					ForEach(_appConfig.links) { link in
+						Button {
+							_openURL = link.safeURL
+						} label: {
+							Label(link.title, systemImage: "safari")
+								.foregroundStyle(.primary)
+						}
+						.contextMenu {
+							Button {
+								if let url = link.safeURL { UIApplication.open(url) }
+							} label: {
+								Label("在浏览器打开", systemImage: "arrow.up.forward.safari")
+							}
+						}
+					}
+				} footer: {
+					Text("点击在 App 内打开，长按可跳转浏览器。")
+				}
+			}
+
 			NBSection("设置") {
 				NavigationLink(destination: AppearanceView()) {
 					Label("主题", systemImage: "paintbrush")
@@ -67,6 +91,9 @@ struct SettingsView: View {
 			}
 
 			Section {
+				NavigationLink(destination: FileManagerView(directory: URL.documentsDirectory)) {
+					Label("文件管理", systemImage: "folder.badge.gearshape")
+				}
 				NavigationLink(destination: CacheDetailView()) {
 					HStack(spacing: 12) {
 						Label("清理缓存", systemImage: "trash.circle")
@@ -81,17 +108,24 @@ struct SettingsView: View {
 				NavigationLink(destination: PrivacyPolicyView()) {
 					Label("隐私政策", systemImage: "hand.raised")
 				}
-			}
-
-			Section {
 				HStack {
-					Text("当前版本")
+					Label("当前版本", systemImage: "info.circle")
 					Spacer()
 					Text(Self._appVersion)
 						.foregroundStyle(.secondary)
 				}
 			}
 		}
+		}
+		.sheet(isPresented: Binding(get: { _openURL != nil }, set: { if !$0 { _openURL = nil } })) {
+			if let url = _openURL {
+				SafariRepresentableView(url: url)
+					.ignoresSafeArea()
+			}
+		}
+		.onAppear {
+			_appConfig.loadBundledIfNeeded()
+			_appConfig.refresh()
 		}
 	}
 }
@@ -102,19 +136,4 @@ extension SettingsView {
 	static var _appVersion: String {
 		Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.1"
 	}
-
-	// TODO: 地址确定后取消注释，并在 body 的 Form 顶部加回 _feedback()
-	// @ViewBuilder
-	// private func _feedback() -> some View {
-	// 	Section {
-	// 		Button(.localized("Submit Feedback"), systemImage: "safari") {
-	// 			UIApplication.open(URL(string: "\(_githubUrl)/issues/new/choose")!)
-	// 		}
-	// 		Button(.localized("GitHub Repository"), systemImage: "safari") {
-	// 			UIApplication.open(_githubUrl)
-	// 		}
-	// 	} footer: {
-	// 		Text(.localized("If any issues occur within the app please report it via the GitHub repository. When submitting an issue, make sure to submit detailed information."))
-	// 	}
-	// }
 }
