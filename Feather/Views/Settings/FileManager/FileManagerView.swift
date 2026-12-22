@@ -23,6 +23,10 @@ struct FileManagerView: View {
 	@State private var _renameText = ""
 	@State private var _unzipTarget: FileEntry?
 	@State private var _unzipPassword = ""
+	// 结果/错误提示（中文按钮，避免系统英文 OK）
+	@State private var _alertMessage: String?
+	// 删除确认目标
+	@State private var _deleteTarget: FileEntry?
 
 	struct FileEntry: Identifiable, Hashable {
 		let url: URL
@@ -120,6 +124,20 @@ struct FileManagerView: View {
 		} message: {
 			Text("压缩包「\(_unzipTarget?.name ?? "")」需要密码吗？留空则直接解压。")
 		}
+		.alert("删除确认", isPresented: Binding(get: { _deleteTarget != nil }, set: { if !$0 { _deleteTarget = nil } })) {
+			Button("取消", role: .cancel) { _deleteTarget = nil }
+			Button("删除", role: .destructive) {
+				if let target = _deleteTarget { _delete(target) }
+				_deleteTarget = nil
+			}
+		} message: {
+			Text("确定要删除「\(_deleteTarget?.name ?? "")」吗？此操作不可撤销。")
+		}
+		.alert("提示", isPresented: Binding(get: { _alertMessage != nil }, set: { if !$0 { _alertMessage = nil } })) {
+			Button("确定") { _alertMessage = nil }
+		} message: {
+			Text(_alertMessage ?? "")
+		}
 	}
 
 	@ViewBuilder
@@ -193,14 +211,14 @@ extension FileManagerView {
 		guard !trimmed.isEmpty else { return }
 		let dest = directory.appendingPathComponent(trimmed, isDirectory: true)
 		guard !FileManager.default.fileExists(atPath: dest.path) else {
-			UIAlertController.showAlertWithOk(title: "创建失败", message: "同名文件或文件夹已存在")
+			_alertMessage = "创建失败：同名文件或文件夹已存在"
 			return
 		}
 		do {
 			try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
 			_refresh()
 		} catch {
-			UIAlertController.showAlertWithOk(title: "创建失败", message: error.localizedDescription)
+			_alertMessage = "创建失败，请检查名称是否合法或存储空间是否充足"
 		}
 	}
 
@@ -209,27 +227,28 @@ extension FileManagerView {
 		guard !trimmed.isEmpty, trimmed != entry.name else { return }
 		let dest = directory.appendingPathComponent(trimmed)
 		guard !FileManager.default.fileExists(atPath: dest.path) else {
-			UIAlertController.showAlertWithOk(title: "重命名失败", message: "同名文件或文件夹已存在")
+			_alertMessage = "重命名失败：同名文件或文件夹已存在"
 			return
 		}
 		do {
 			try FileManager.default.moveItem(at: entry.url, to: dest)
 			_refresh()
 		} catch {
-			UIAlertController.showAlertWithOk(title: "重命名失败", message: error.localizedDescription)
+			_alertMessage = "重命名失败，请检查名称是否合法"
 		}
 	}
 
 	private func _confirmDelete(_ entry: FileEntry) {
-		let action = UIAlertAction(title: "删除", style: .destructive) { _ in
-			try? FileManager.default.removeItem(at: entry.url)
+		_deleteTarget = entry
+	}
+
+	private func _delete(_ entry: FileEntry) {
+		do {
+			try FileManager.default.removeItem(at: entry.url)
 			_refresh()
+		} catch {
+			_alertMessage = "删除失败，请稍后重试"
 		}
-		UIAlertController.showAlertWithCancel(
-			title: "删除\(entry.isDirectory ? "文件夹" : "文件")",
-			message: "确定要删除「\(entry.name)」吗？此操作不可撤销。",
-			actions: [action]
-		)
 	}
 
 	private func _unzip(_ entry: FileEntry, password: String) {
@@ -246,10 +265,10 @@ extension FileManagerView {
 			try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
 			try Zip.unzipFile(entry.url, destination: dest, overwrite: true, password: password.isEmpty ? nil : password)
 			_refresh()
-			UIAlertController.showAlertWithOk(title: "解压完成", message: "已解压到「\(baseName)」文件夹")
+			_alertMessage = "解压完成，已解压到「\(baseName)」文件夹"
 		} catch {
 			try? FileManager.default.removeItem(at: dest)
-			UIAlertController.showAlertWithOk(title: "解压失败", message: error.localizedDescription)
+			_alertMessage = "解压失败，请确认压缩包完整或密码正确"
 		}
 	}
 }
